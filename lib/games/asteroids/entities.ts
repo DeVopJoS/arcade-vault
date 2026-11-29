@@ -7,6 +7,8 @@ export interface ShipInput {
   thrust: boolean;
 }
 
+const TAU = Math.PI * 2;
+
 // ── Bullet ───────────────────────────────────────────────────────────────────
 export class Bullet {
   x: number;
@@ -79,7 +81,7 @@ export class Asteroid {
   update(dt: number): void {
     this.x = wrap(this.x + this.vx * dt, W);
     this.y = wrap(this.y + this.vy * dt, H);
-    this.rot += this.rotSpeed * dt;
+    this.rot = (this.rot + this.rotSpeed * dt) % TAU; // acotado (A3)
   }
 
   split(): Asteroid[] {
@@ -91,7 +93,7 @@ export class Asteroid {
   }
 
   draw(ctx: CanvasRenderingContext2D, skin: AsteroidsSkin): void {
-    skin.drawRock(ctx, this.x, this.y, this.rot, this.verts);
+    skin.drawRock(ctx, this.x, this.y, this.rot, this.verts, this.radius);
   }
 }
 
@@ -131,6 +133,7 @@ export class Ship {
 
     if (input.left) this.angle -= ROT * dt;
     if (input.right) this.angle += ROT * dt;
+    this.angle %= TAU; // acotado (A3); misma orientación
 
     this.thrusting = input.thrust;
     if (this.thrusting) {

@@ -9,10 +9,14 @@ import {
   type Piece,
 } from "./pieces";
 import {
+  buildBlockSprites,
   DEFAULT_SKIN,
+  GHOST_ALPHA,
   isSkinId,
   paintBoard,
   SKINS,
+  SPRITE_PAD,
+  type BlockSprites,
   type SkinId,
 } from "./skins";
 import {
@@ -60,6 +64,8 @@ const KEY_ACTIONS: Record<string, TetrisAction> = {
   Space: "drop",
 };
 
+const REPEAT_ACTIONS: readonly RepeatAction[] = ["left", "right", "down"];
+
 const PREVENT_DEFAULT_KEYS = Object.keys(KEY_ACTIONS);
 
 const KICKS = [0, -1, 1, -2, 2];
@@ -78,6 +84,13 @@ export function createTetrisGame(
 ): TetrisGame {
   let skinId: SkinId = isSkinId(options.skin) ? options.skin : DEFAULT_SKIN;
   let skin = SKINS[skinId];
+  // Sprites de bloque por skin (máx. 3 entradas); se crean al montar y al
+  // cambiar de skin. Cada celda = 1 drawImage en vez de fill+stroke+blur.
+  const spriteCache: Partial<Record<SkinId, BlockSprites>> = {};
+  function spritesFor(id: SkinId): BlockSprites {
+    return (spriteCache[id] ??= buildBlockSprites(SKINS[id]));
+  }
+  let sprites = spritesFor(skinId);
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext("2d");
@@ -92,6 +105,8 @@ export function createTetrisGame(
   let level = 1;
   let state: GameState = "playing";
   let dropAccum = 0;
+  // Game over: se pinta un único frame y el loop deja de redibujar.
+  let overDrawn = false;
 
   // Últimos valores notificados: los callbacks solo se llaman si cambian
   let reportedScore = -1;
@@ -185,6 +200,7 @@ export function createTetrisGame(
     level = 1;
     state = "playing";
     dropAccum = 0;
+    overDrawn = false;
     next = randomPiece();
     spawn();
     report();
@@ -260,7 +276,7 @@ export function createTetrisGame(
     if (state !== "playing" || !current) return;
 
     // Auto-repeat de ← → ↓
-    for (const action of ["left", "right", "down"] as const) {
+    for (const action of REPEAT_ACTIONS) {
       if (!held[action]) continue;
       repeatTimer[action] += dtMs;
       while (
@@ -291,7 +307,9 @@ export function createTetrisGame(
   // Todo el color lo pone la skin activa (./skins.ts).
   function drawCell(x: number, y: number, type: number, alpha = 1): void {
     if (!ctx) return;
-    skin.drawBlock(ctx, x, y, type, BLOCK, alpha);
+    const sprite = (alpha < 1 ? sprites.ghost : sprites.normal)[type];
+    if (sprite) ctx.drawImage(sprite, x - SPRITE_PAD, y - SPRITE_PAD);
+    else skin.drawBlock(ctx, x, y, type, BLOCK, alpha);
   }
 
   function drawNext(): void {
@@ -345,7 +363,7 @@ export function createTetrisGame(
               WELL_X + (current.x + c) * BLOCK,
               (gy + r) * BLOCK,
               current.type,
-              0.2,
+              GHOST_ALPHA,
             );
           }
         }
@@ -375,7 +393,10 @@ export function createTetrisGame(
     const dt = lastTime === null ? 0 : Math.min(ts - lastTime, MAX_DT);
     lastTime = ts;
     update(dt);
-    draw();
+    if (state !== "gameover" || !overDrawn) {
+      draw();
+      overDrawn = state === "gameover";
+    }
     rafId = requestAnimationFrame(loop);
   }
 
@@ -443,6 +464,7 @@ export function createTetrisGame(
       if (nextId === skinId) return;
       skinId = nextId;
       skin = SKINS[nextId];
+      sprites = spritesFor(nextId);
       // Solo render: score/nivel/estado intactos. Redibuja aunque esté en pausa.
       if (listening && !destroyed) draw();
     },

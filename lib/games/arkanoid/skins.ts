@@ -4,7 +4,7 @@
 // propios. Toda función deja el contexto limpio (save/restore).
 import type { Rect } from "./entities";
 import type { BlockColor } from "./levels";
-import { HEIGHT, WIDTH } from "./utils";
+import { BALL_SIZE, HEIGHT, PADDLE_H, PADDLE_W, WIDTH } from "./utils";
 
 export type SkinId = "clasico" | "neon" | "retro";
 
@@ -41,6 +41,8 @@ export interface ArkanoidSkin {
   ): void;
   drawPaddle(ctx: CanvasRenderingContext2D, p: Rect, alpha?: number): void;
   drawBall(ctx: CanvasRenderingContext2D, b: Rect, alpha?: number): void;
+  /** true = ladrillos/pala/pelota se pre-renderizan (glow horneado) en caché. */
+  cacheSprites?: boolean;
 }
 
 /** `#rgb`/`#rrggbb` → `rgba(r,g,b,a)`. Si no es hex devuelve el color tal cual. */
@@ -53,39 +55,61 @@ export function hexAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
-function explosionStep(t: number) {
-  const k = Math.min(Math.max(t, 0), 1);
-  const step = Math.min(Math.floor(k * 4), 3);
-  return { k, step, grow: 2 + step * 3 };
+/** Progreso de la explosión acotado a 0–1. */
+function explosionK(t: number): number {
+  return Math.min(Math.max(t, 0), 1);
+}
+
+/** Paso 0–3 (4 pasos como el original) para un progreso `k` ya acotado. */
+function explosionStepOf(k: number): number {
+  return Math.min(Math.floor(k * 4), 3);
+}
+
+/** Precalcula `hexAlpha` por color de ladrillo (sin strings nuevos por frame). */
+function bricksAlpha(
+  bricks: Record<BlockColor, string>,
+  alpha: number,
+): Record<BlockColor, string> {
+  const out = {} as Record<BlockColor, string>;
+  for (const key of Object.keys(bricks) as BlockColor[]) {
+    out[key] = hexAlpha(bricks[key], alpha);
+  }
+  return out;
 }
 
 // ── CLÁSICO: look original (neón translúcido 0.25, glow, fondo CRT) ────────
 
+const CLASICO_COLORS: ArkanoidSkinColors = {
+  bricks: {
+    red: "#ff3b30",
+    yellow: "#f5ff00",
+    cyan: "#00f5ff",
+    magenta: "#d400ff",
+    hotpink: "#ff4fa3",
+    green: "#00ff88",
+    gray: "#b8bcc8",
+  },
+  paddle: "#00f5ff",
+  ball: "#00f5ff",
+  ballCore: "#ffffff",
+  flash: "#ffffff",
+};
+const CLASICO_BRICK_FILL = bricksAlpha(CLASICO_COLORS.bricks, 0.25);
+const CLASICO_EXPLOSION_FILL = bricksAlpha(CLASICO_COLORS.bricks, 0.35);
+const CLASICO_PADDLE_FILL = hexAlpha(CLASICO_COLORS.paddle, 0.35);
+
 const clasico: ArkanoidSkin = {
   name: "CLÁSICO",
-  colors: {
-    bricks: {
-      red: "#ff3b30",
-      yellow: "#f5ff00",
-      cyan: "#00f5ff",
-      magenta: "#d400ff",
-      hotpink: "#ff4fa3",
-      green: "#00ff88",
-      gray: "#b8bcc8",
-    },
-    paddle: "#00f5ff",
-    ball: "#00f5ff",
-    ballCore: "#ffffff",
-    flash: "#ffffff",
-  },
+  colors: CLASICO_COLORS,
   boardBg: null,
+  cacheSprites: true,
   drawBrick(ctx, b, color, alpha = 1) {
     const hex = this.colors.bricks[color];
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.shadowColor = hex;
     ctx.shadowBlur = 10;
-    ctx.fillStyle = hexAlpha(hex, 0.25);
+    ctx.fillStyle = CLASICO_BRICK_FILL[color];
     ctx.fillRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
     ctx.strokeStyle = hex;
     ctx.lineWidth = 2;
@@ -93,14 +117,17 @@ const clasico: ArkanoidSkin = {
     ctx.restore();
   },
   drawExplosion(ctx, e, color, t, alpha = 1) {
-    const { k, step, grow } = explosionStep(t);
+    const k = explosionK(t);
+    const step = explosionStepOf(k);
+    const grow = 2 + step * 3;
     const hex = this.colors.bricks[color];
     ctx.save();
     ctx.globalAlpha = (1 - k * 0.85) * alpha;
     ctx.shadowColor = hex;
     ctx.shadowBlur = 16;
     ctx.strokeStyle = hex;
-    ctx.fillStyle = step === 0 ? this.colors.flash : hexAlpha(hex, 0.35);
+    ctx.fillStyle =
+      step === 0 ? this.colors.flash : CLASICO_EXPLOSION_FILL[color];
     ctx.lineWidth = 2;
     ctx.fillRect(e.x - grow, e.y - grow, e.w + grow * 2, e.h + grow * 2);
     ctx.strokeRect(e.x - grow, e.y - grow, e.w + grow * 2, e.h + grow * 2);
@@ -112,7 +139,7 @@ const clasico: ArkanoidSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowColor = color;
     ctx.shadowBlur = 14;
-    ctx.fillStyle = hexAlpha(color, 0.35);
+    ctx.fillStyle = CLASICO_PADDLE_FILL;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -140,24 +167,31 @@ const clasico: ArkanoidSkin = {
 
 // ── NEÓN: fondo negro, synthwave, relleno 0.55 + trazo + glow fuerte ───────
 
+const NEON_COLORS: ArkanoidSkinColors = {
+  bricks: {
+    red: "#ff2a6d",
+    yellow: "#f5ff00",
+    cyan: "#00f5ff",
+    magenta: "#bf00ff",
+    hotpink: "#ff006e",
+    green: "#39ff14",
+    gray: "#c0c8ff",
+  },
+  paddle: "#ff006e",
+  ball: "#f5ff00",
+  ballCore: "#f5ff00",
+  flash: "#ffffff",
+};
+const NEON_BRICK_FILL = bricksAlpha(NEON_COLORS.bricks, 0.55);
+const NEON_FLASH_FILL = hexAlpha(NEON_COLORS.flash, 0.55);
+const NEON_PADDLE_FILL = hexAlpha(NEON_COLORS.paddle, 0.55);
+const NEON_BALL_FILL = hexAlpha(NEON_COLORS.ballCore, 0.55);
+
 const neon: ArkanoidSkin = {
   name: "NEÓN",
-  colors: {
-    bricks: {
-      red: "#ff2a6d",
-      yellow: "#f5ff00",
-      cyan: "#00f5ff",
-      magenta: "#bf00ff",
-      hotpink: "#ff006e",
-      green: "#39ff14",
-      gray: "#c0c8ff",
-    },
-    paddle: "#ff006e",
-    ball: "#f5ff00",
-    ballCore: "#f5ff00",
-    flash: "#ffffff",
-  },
+  colors: NEON_COLORS,
   boardBg: "#000",
+  cacheSprites: true,
   drawBrick(ctx, b, color, alpha = 1) {
     const hex = this.colors.bricks[color];
     const inset = 3;
@@ -165,7 +199,7 @@ const neon: ArkanoidSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowColor = hex;
     ctx.shadowBlur = alpha < 0.5 ? 8 : 15;
-    ctx.fillStyle = hexAlpha(hex, 0.55);
+    ctx.fillStyle = NEON_BRICK_FILL[color];
     ctx.fillRect(b.x + inset, b.y + inset, b.w - inset * 2, b.h - inset * 2);
     ctx.strokeStyle = hex;
     ctx.lineWidth = 1.5;
@@ -178,7 +212,9 @@ const neon: ArkanoidSkin = {
     ctx.restore();
   },
   drawExplosion(ctx, e, color, t, alpha = 1) {
-    const { k, step, grow } = explosionStep(t);
+    const k = explosionK(t);
+    const step = explosionStepOf(k);
+    const grow = 2 + step * 3;
     const hex = this.colors.bricks[color];
     const a = (1 - k * 0.85) * alpha;
     ctx.save();
@@ -188,7 +224,7 @@ const neon: ArkanoidSkin = {
     ctx.strokeStyle = hex;
     ctx.lineWidth = 1.5;
     if (step === 0) {
-      ctx.fillStyle = hexAlpha(this.colors.flash, 0.55);
+      ctx.fillStyle = NEON_FLASH_FILL;
       ctx.fillRect(e.x, e.y, e.w, e.h);
     }
     // Anillo que se expande (sin relleno): onda de choque.
@@ -207,7 +243,7 @@ const neon: ArkanoidSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowColor = color;
     ctx.shadowBlur = alpha < 0.5 ? 8 : 18;
-    ctx.fillStyle = hexAlpha(color, 0.55);
+    ctx.fillStyle = NEON_PADDLE_FILL;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -227,7 +263,7 @@ const neon: ArkanoidSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowColor = color;
     ctx.shadowBlur = alpha < 0.5 ? 10 : 20;
-    ctx.fillStyle = hexAlpha(this.colors.ballCore, 0.55);
+    ctx.fillStyle = NEON_BALL_FILL;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -244,6 +280,9 @@ const RETRO_PX = 4; // tamaño del "pixel" de la textura
 const RETRO_SHADE = "rgba(0, 0, 0, 0.22)";
 const RETRO_EDGE = "rgba(0, 0, 0, 0.35)";
 const RETRO_LIGHT = "rgba(255, 255, 255, 0.18)";
+/** Direcciones de los 6 fragmentos de la explosión retro (sin allocs por frame). */
+const RETRO_FX = [-1, 0, 1] as const;
+const RETRO_FY = [-1, 1] as const;
 
 /** Rect sólido con líneas oscurecidas cada RETRO_PX px, bisel 8-bit. */
 function retroBlock(
@@ -305,7 +344,8 @@ const retro: ArkanoidSkin = {
     ctx.restore();
   },
   drawExplosion(ctx, e, color, t, alpha = 1) {
-    const { k, step } = explosionStep(t);
+    const k = explosionK(t);
+    const step = explosionStepOf(k);
     const c = step === 0 ? this.colors.flash : this.colors.bricks[color];
     // Fragmentos cuadrados que se separan por pasos (sin glow).
     const spread = step * RETRO_PX * 2;
@@ -316,8 +356,10 @@ const retro: ArkanoidSkin = {
     ctx.globalAlpha = (1 - k * 0.7) * alpha;
     ctx.shadowBlur = 0;
     ctx.fillStyle = c;
-    for (const fx of [-1, 0, 1]) {
-      for (const fy of [-1, 1]) {
+    for (let i = 0; i < RETRO_FX.length; i++) {
+      const fx = RETRO_FX[i];
+      for (let j = 0; j < RETRO_FY.length; j++) {
+        const fy = RETRO_FY[j];
         const x = cx + fx * (e.w / 3 + spread) - s / 2;
         const y = cy + fy * (e.h / 4 + spread / 2) - s / 2;
         ctx.fillRect(Math.round(x), Math.round(y), s, s);
@@ -364,6 +406,60 @@ const retro: ArkanoidSkin = {
 export const SKINS: Record<SkinId, ArkanoidSkin> = { clasico, neon, retro };
 
 export const DEFAULT_SKIN: SkinId = "clasico";
+
+// ── Caché de sprites (SPEC 12): glow horneado una vez por skin ──────────────
+
+/** Margen alrededor de cada sprite para no recortar el halo del shadowBlur (máx. 20 → ~1.5×). */
+export const SPRITE_PAD = 32;
+
+export interface SpriteCache {
+  bricks: Record<BlockColor, HTMLCanvasElement>;
+  paddle: HTMLCanvasElement;
+  ball: HTMLCanvasElement;
+}
+
+function renderSprite(
+  w: number,
+  h: number,
+  paint: (ctx: CanvasRenderingContext2D, r: Rect) => void,
+): HTMLCanvasElement | null {
+  const c = document.createElement("canvas");
+  c.width = w + SPRITE_PAD * 2;
+  c.height = h + SPRITE_PAD * 2;
+  const sctx = c.getContext("2d");
+  if (!sctx) return null;
+  paint(sctx, { x: SPRITE_PAD, y: SPRITE_PAD, w, h });
+  return c;
+}
+
+/**
+ * Pre-renderiza ladrillos (por color), pala y pelota con las propias funciones
+ * de la skin (alpha 1), así el look es idéntico. null si la skin no usa caché
+ * (retro) o no hay DOM. Uso: `drawImage(sprite, x - SPRITE_PAD, y - SPRITE_PAD)`.
+ */
+export function buildSpriteCache(
+  skin: ArkanoidSkin,
+  brickW: number,
+  brickH: number,
+): SpriteCache | null {
+  if (!skin.cacheSprites || typeof document === "undefined") return null;
+  const bricks = {} as Record<BlockColor, HTMLCanvasElement>;
+  for (const color of Object.keys(skin.colors.bricks) as BlockColor[]) {
+    const s = renderSprite(brickW, brickH, (c, r) =>
+      skin.drawBrick(c, r, color),
+    );
+    if (!s) return null;
+    bricks[color] = s;
+  }
+  const paddle = renderSprite(PADDLE_W, PADDLE_H, (c, r) =>
+    skin.drawPaddle(c, r),
+  );
+  const ball = renderSprite(BALL_SIZE, BALL_SIZE, (c, r) =>
+    skin.drawBall(c, r),
+  );
+  if (!paddle || !ball) return null;
+  return { bricks, paddle, ball };
+}
 
 /** Fondo del tablero: `boardBg` o transparente (clearRect) si es null. */
 export function paintBoard(

@@ -5,6 +5,8 @@ export const HEIGHT = 600;
 export const CELL = 40;
 export const COLS = WIDTH / CELL; // 20
 export const ROWS = HEIGHT / CELL; // 15
+/** Lado de un segmento de la serpiente (la cabeza crece con el pulso). */
+export const SEGMENT_SIZE = CELL - 6; // 34
 
 export const FRUIT_SCORE = 10;
 export const FRUITS_PER_LEVEL = 5;

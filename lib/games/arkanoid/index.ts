@@ -9,13 +9,16 @@ import {
   type Explosion,
   type Paddle,
 } from "./entities";
-import { LEVELS, LEVEL_COUNT } from "./levels";
+import { BLOCK_H, BLOCK_W, LEVELS, LEVEL_COUNT } from "./levels";
 import {
+  buildSpriteCache,
   DEFAULT_SKIN,
   isSkinId,
   paintBoard,
   SKINS,
+  SPRITE_PAD,
   type SkinId,
+  type SpriteCache,
 } from "./skins";
 import {
   BASE_BALL_VX,
@@ -61,6 +64,8 @@ export function createArkanoidGame(
 ): ArkanoidGame {
   let skinId: SkinId = isSkinId(options.skin) ? options.skin : DEFAULT_SKIN;
   let skin = SKINS[skinId];
+  // Sprites con glow horneado (clasico/neon); null → ruta de dibujo original.
+  let sprites: SpriteCache | null = buildSpriteCache(skin, BLOCK_W, BLOCK_H);
   const ctx = canvas.getContext("2d");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -223,8 +228,14 @@ export function createArkanoidGame(
       if (stepBall(sub) || ended) break;
     }
 
-    for (const e of explosions) e.elapsed += dt * 1000;
-    explosions = explosions.filter((e) => e.elapsed < EXPLOSION_DURATION);
+    // Avance + purga in-place (sin array nuevo por frame).
+    let w = 0;
+    for (let i = 0; i < explosions.length; i++) {
+      const e = explosions[i];
+      e.elapsed += dt * 1000;
+      if (e.elapsed < EXPLOSION_DURATION) explosions[w++] = e;
+    }
+    explosions.length = w;
   }
 
   // ---------- Render ----------
@@ -232,11 +243,32 @@ export function createArkanoidGame(
   function draw() {
     if (!ctx) return;
     paintBoard(ctx, skin);
-    for (const b of blocks) if (b.alive) skin.drawBrick(ctx, b, b.color);
+    if (sprites) {
+      // Caché: drawImage sin shadowBlur en vivo (SPEC 12).
+      for (const b of blocks)
+        if (b.alive)
+          ctx.drawImage(
+            sprites.bricks[b.color],
+            b.x - SPRITE_PAD,
+            b.y - SPRITE_PAD,
+          );
+    } else {
+      for (const b of blocks) if (b.alive) skin.drawBrick(ctx, b, b.color);
+    }
+    // Explosiones: animadas y efímeras → glow en vivo.
     for (const e of explosions)
       skin.drawExplosion(ctx, e, e.color, e.elapsed / EXPLOSION_DURATION);
-    skin.drawPaddle(ctx, paddle);
-    skin.drawBall(ctx, ball);
+    if (sprites) {
+      ctx.drawImage(
+        sprites.paddle,
+        paddle.x - SPRITE_PAD,
+        paddle.y - SPRITE_PAD,
+      );
+      ctx.drawImage(sprites.ball, ball.x - SPRITE_PAD, ball.y - SPRITE_PAD);
+    } else {
+      skin.drawPaddle(ctx, paddle);
+      skin.drawBall(ctx, ball);
+    }
   }
 
   // ---------- Loop ----------
@@ -282,10 +314,22 @@ export function createArkanoidGame(
     if (e.key === "ArrowLeft") input.left = false;
     else if (e.key === "ArrowRight") input.right = false;
   }
+  // Rect del canvas cacheado: se invalida en resize/scroll/pointerenter y se
+  // recalcula perezosamente (sin layout por cada pointermove).
+  let canvasRect: DOMRect | null = null;
+  function invalidateRect() {
+    canvasRect = null;
+  }
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(invalidateRect)
+      : null;
+
   function onPointerMove(e: PointerEvent) {
     if (paused || ended) return;
+    if (!canvasRect) canvasRect = canvas.getBoundingClientRect();
     paddle.x = clamp(
-      paddleXFromPointer(e.clientX, canvas.getBoundingClientRect()),
+      paddleXFromPointer(e.clientX, canvasRect),
       0,
       WIDTH - paddle.w,
     );
@@ -306,6 +350,13 @@ export function createArkanoidGame(
       window.addEventListener("keyup", onKeyUp);
       window.addEventListener("blur", onBlur);
       canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointerenter", invalidateRect);
+      window.addEventListener("resize", invalidateRect);
+      window.addEventListener("scroll", invalidateRect, {
+        capture: true,
+        passive: true,
+      });
+      resizeObserver?.observe(canvas);
       startLoop();
     },
     pause() {
@@ -337,6 +388,11 @@ export function createArkanoidGame(
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerenter", invalidateRect);
+      window.removeEventListener("resize", invalidateRect);
+      window.removeEventListener("scroll", invalidateRect, { capture: true });
+      resizeObserver?.disconnect();
+      sprites = null;
     },
     setInput(action, down) {
       if (destroyed || paused || ended) {
@@ -350,6 +406,7 @@ export function createArkanoidGame(
       if (next === skinId) return;
       skinId = next;
       skin = SKINS[next];
+      sprites = buildSpriteCache(skin, BLOCK_W, BLOCK_H);
       // Solo render: score/vidas/nivel/estado intactos. Redibuja aunque esté en pausa.
       if (started && !destroyed) draw();
     },
