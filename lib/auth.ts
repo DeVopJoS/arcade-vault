@@ -52,6 +52,8 @@ const MESSAGES: Record<string, string> = {
     "El enlace es inválido o expiró. Ábrelo en el mismo navegador donde lo pediste.",
   bad_code_verifier:
     "El enlace es inválido o expiró. Ábrelo en el mismo navegador donde lo pediste.",
+  pkce_code_verifier_not_found:
+    "El enlace es inválido o expiró. Ábrelo en el mismo navegador donde lo pediste.",
   bad_oauth_state:
     "No se pudo completar el inicio de sesión. Inténtalo de nuevo.",
   bad_oauth_callback:
