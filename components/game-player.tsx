@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Game } from "@/lib/data";
 import { useSession } from "@/components/session-provider";
@@ -22,12 +23,15 @@ export function GamePlayer({ game }: { game: Game }) {
   const [level, setLevel] = useState(1);
   const [paused, setPaused] = useState(false);
   const [over, setOver] = useState(false);
-  // null = sin edición manual: usa el nombre de la sesión (hidratada tras el mount)
+  // null = sin edición manual (solo invitados pueden editar el nombre)
   const [nameInput, setNameInput] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const name = nameInput ?? user?.name ?? "INVITADO";
+  // SPEC 13: logueado con username → nombre fijo; logueado sin username → debe elegirlo.
+  const lockedName = user?.name ?? null;
+  const needsName = user !== null && lockedName === null;
+  const name = lockedName ?? nameInput ?? "INVITADO";
 
   // Sin entrada en el registro, el juego sigue con la simulación
   const entry = GAME_CANVASES[game.id];
@@ -124,14 +128,19 @@ export function GamePlayer({ game }: { game: Game }) {
   };
 
   const handleSave = async () => {
-    if (saving || saved) return;
+    if (saving || saved || needsName) return;
     if (!name.trim()) {
       setSaveError("ESCRIBE TUS INICIALES");
       return;
     }
     setSaving(true);
     setSaveError(null);
-    const res = await submitScore({ gameId: game.id, name, score });
+    const res = await submitScore({
+      gameId: game.id,
+      name,
+      score,
+      userId: lockedName && user ? user.id : undefined,
+    });
     setSaving(false);
     if (res.ok) {
       // Respaldo local de SPEC 01 (sin cambios)
@@ -330,15 +339,28 @@ export function GamePlayer({ game }: { game: Game }) {
             <h2>FIN DEL JUEGO</h2>
             <div className="final-label">PUNTUACIÓN FINAL</div>
             <div className="final">{score.toLocaleString("es-ES")}</div>
-            {!saved ? (
+            {needsName ? (
+              <div className="name-required" role="status">
+                <p>Elige tu nombre de jugador para guardar tus marcas.</p>
+                <Link href="/auth/nombre" className="btn yellow">
+                  ELEGIR NOMBRE
+                </Link>
+              </div>
+            ) : !saved ? (
               <div className="input-row">
-                <input
-                  value={name}
-                  onChange={(e) =>
-                    setNameInput(e.target.value.toUpperCase().slice(0, 10))
-                  }
-                  placeholder="TUS INICIALES"
-                />
+                {lockedName ? (
+                  <div className="name-locked" aria-label="Jugador">
+                    {lockedName}
+                  </div>
+                ) : (
+                  <input
+                    value={name}
+                    onChange={(e) =>
+                      setNameInput(e.target.value.toUpperCase().slice(0, 10))
+                    }
+                    placeholder="TUS INICIALES"
+                  />
+                )}
                 <button
                   className="btn yellow"
                   disabled={saving}
