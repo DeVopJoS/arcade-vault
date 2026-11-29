@@ -22,6 +22,7 @@ export async function submitScore(input: {
   gameId: string;
   name: string;
   score: number;
+  userId?: string; // SPEC 13: usuario logueado; RLS exige que sea auth.uid()
 }): Promise<SubmitResult> {
   try {
     const supabase = createClient();
@@ -29,6 +30,7 @@ export async function submitScore(input: {
       game_id: input.gameId,
       player_name: input.name.trim().toUpperCase().slice(0, 10),
       score: Math.round(input.score),
+      user_id: input.userId ?? null,
     });
     if (error) return { ok: false, message: error.message };
     return { ok: true };

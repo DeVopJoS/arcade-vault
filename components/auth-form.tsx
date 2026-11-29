@@ -181,10 +181,11 @@ export function AuthForm() {
     return (
       <AuthShell subtitle="CONFIRMACIÓN PENDIENTE">
         <div className="auth-sent">
-          <div className="auth-sent-icon" aria-hidden="true">
-            ✉
+          <div className="auth-envelope" aria-hidden="true"></div>
+          <div className="auth-transmit" aria-hidden="true">
+            <span></span>
           </div>
-          <h3 className="pixel neon-cyan">REVISA TU CORREO</h3>
+          <h3>REVISA TU CORREO</h3>
           <p>
             Enviamos un enlace de confirmación a{" "}
             <strong className="auth-sent-mail">{status.email}</strong>.

@@ -49,10 +49,11 @@ export function RecoverForm() {
     return (
       <AuthShell subtitle="RECUPERAR ACCESO">
         <div className="auth-sent">
-          <div className="auth-sent-icon" aria-hidden="true">
-            ✉
+          <div className="auth-envelope" aria-hidden="true"></div>
+          <div className="auth-transmit" aria-hidden="true">
+            <span></span>
           </div>
-          <h3 className="pixel neon-cyan">REVISA TU CORREO</h3>
+          <h3>REVISA TU CORREO</h3>
           <p>
             Si el correo existe, te enviamos un enlace para crear una nueva
             contraseña.
