@@ -49,8 +49,8 @@ export function Nav() {
           <span>CRÉDITOS · 03</span>
         </div>
         {user ? (
-          <button className="btn ghost auth-btn" onClick={signOut}>
-            {user.name} ▾
+          <button className="btn ghost auth-btn" onClick={() => void signOut()}>
+            {user.name ?? user.email} ▾
           </button>
         ) : (
           <Link href="/auth" className="btn auth-btn">

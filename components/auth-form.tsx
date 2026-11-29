@@ -6,7 +6,7 @@ import { useSession } from "@/components/session-provider";
 
 export function AuthForm() {
   const router = useRouter();
-  const { login, signOut } = useSession();
+  const { signOut } = useSession();
   const [tab, setTab] = useState<"in" | "up">("in");
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
@@ -14,12 +14,11 @@ export function AuthForm() {
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    login({ name: (user || "PLAYER1").toUpperCase().slice(0, 10) });
-    router.push("/");
+    // TODO SPEC 13 paso 6: signInWithPassword / signUp sobre Supabase.
   };
 
-  const guest = () => {
-    signOut();
+  const guest = async () => {
+    await signOut();
     router.push("/");
   };
 
