@@ -4,6 +4,7 @@ import {
   SKINS,
   isSkinId,
   paintBoard,
+  resetSpriteCaches,
   type SkinId,
 } from "./skins";
 import { dist, H, rand, W } from "./utils";
@@ -47,6 +48,16 @@ const PREVENT_DEFAULT_KEYS = [
   "ArrowLeft",
   "ArrowRight",
 ];
+
+/** Elimina in-place las entidades muertas (sin arrays nuevos por frame). */
+function compact<T extends { dead: boolean }>(arr: T[]): void {
+  let j = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const e = arr[i];
+    if (!e.dead) arr[j++] = e;
+  }
+  arr.length = j;
+}
 
 export function createAsteroidsGame(
   canvas: HTMLCanvasElement,
@@ -173,9 +184,12 @@ export function createAsteroidsGame(
 
   // ── Update ─────────────────────────────────────────────────────────────────
   function updateParticles(dt: number): void {
-    particles.forEach((p) => p.update(dt));
-    particles = particles.filter((p) => !p.dead);
+    for (let i = 0; i < particles.length; i++) particles[i].update(dt);
+    compact(particles);
   }
+
+  // Reutilizado cada frame (A1): sin arrays nuevos en el hot loop.
+  const newAsteroids: Asteroid[] = [];
 
   function update(dt: number): void {
     if (state === "gameover") {
@@ -186,7 +200,7 @@ export function createAsteroidsGame(
     if (state === "dead") {
       deadTimer -= dt;
       updateParticles(dt);
-      asteroids.forEach((a) => a.update(dt));
+      for (let i = 0; i < asteroids.length; i++) asteroids[i].update(dt);
       fireQueued = false;
       if (deadTimer <= 0) {
         state = "playing";
@@ -202,32 +216,38 @@ export function createAsteroidsGame(
     }
 
     ship.update(dt, input);
-    bullets.forEach((b) => b.update(dt));
-    asteroids.forEach((a) => a.update(dt));
-    particles.forEach((p) => p.update(dt));
+    for (let i = 0; i < bullets.length; i++) bullets[i].update(dt);
+    for (let i = 0; i < asteroids.length; i++) asteroids[i].update(dt);
+    for (let i = 0; i < particles.length; i++) particles[i].update(dt);
 
-    bullets = bullets.filter((b) => !b.dead);
-    particles = particles.filter((p) => !p.dead);
+    compact(bullets);
+    compact(particles);
 
     // Bala vs asteroide
-    const newAsteroids: Asteroid[] = [];
-    for (const b of bullets) {
-      for (const a of asteroids) {
+    newAsteroids.length = 0;
+    for (let i = 0; i < bullets.length; i++) {
+      const b = bullets[i];
+      for (let j = 0; j < asteroids.length; j++) {
+        const a = asteroids[j];
         if (!a.dead && !b.dead && dist(b, a) < a.radius) {
           b.dead = true;
           a.dead = true;
           score += POINTS[a.size];
           explode(a.x, a.y, a.size * 5);
-          newAsteroids.push(...a.split());
+          if (a.size > 1) newAsteroids.push(...a.split());
         }
       }
     }
-    asteroids = asteroids.filter((a) => !a.dead).concat(newAsteroids);
-    bullets = bullets.filter((b) => !b.dead);
+    compact(asteroids);
+    for (let i = 0; i < newAsteroids.length; i++)
+      asteroids.push(newAsteroids[i]);
+    newAsteroids.length = 0;
+    compact(bullets);
 
     // Nave vs asteroide
     if (ship.invincible <= 0) {
-      for (const a of asteroids) {
+      for (let i = 0; i < asteroids.length; i++) {
+        const a = asteroids[i];
         if (dist(ship, a) < ship.radius + a.radius * 0.82) {
           killShip();
           break;
@@ -245,9 +265,9 @@ export function createAsteroidsGame(
   function draw(): void {
     if (!ctx) return;
     paintBoard(ctx, skin);
-    particles.forEach((p) => p.draw(ctx, skin));
-    asteroids.forEach((a) => a.draw(ctx, skin));
-    bullets.forEach((b) => b.draw(ctx, skin));
+    for (let i = 0; i < particles.length; i++) particles[i].draw(ctx, skin);
+    for (let i = 0; i < asteroids.length; i++) asteroids[i].draw(ctx, skin);
+    for (let i = 0; i < bullets.length; i++) bullets[i].draw(ctx, skin);
     ship.draw(ctx, skin);
   }
 
@@ -262,6 +282,13 @@ export function createAsteroidsGame(
     lastTime = ts;
     update(dt);
     draw();
+    // Game over sin partículas: la escena ya es estática → último frame
+    // dibujado, se detiene el RAF (A4). restart()/resume() lo relanzan.
+    if (state === "gameover" && particles.length === 0) {
+      running = false;
+      rafId = null;
+      return;
+    }
     rafId = requestAnimationFrame(loop);
   }
 
@@ -326,6 +353,7 @@ export function createAsteroidsGame(
       if (next === skinId) return;
       skinId = next;
       skin = SKINS[next];
+      resetSpriteCaches(); // los sprites se re-hornean con la skin nueva
       // Solo render: score/vidas/nivel/estado intactos. Redibuja aunque esté en pausa.
       if (started && !destroyed) draw();
     },

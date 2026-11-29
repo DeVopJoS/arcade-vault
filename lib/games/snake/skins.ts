@@ -9,6 +9,7 @@ import {
   DIR_VECTORS,
   HEIGHT,
   ROWS,
+  SEGMENT_SIZE,
   traceGrid,
   WIDTH,
   withAlpha,
@@ -34,6 +35,12 @@ export interface SnakeSkin {
   colors: SnakeSkinColors;
   /** Fondo del tablero; null = transparente (se ve la pantalla CRT). */
   boardBg: string | null;
+  /**
+   * true = el cuerpo (no cabeza, alpha 1) se pre-renderiza con su glow en un
+   * sprite offscreen (ver `buildSkinCache`). false = se dibuja en vivo (retro
+   * redondea a la rejilla de píxeles según la posición).
+   */
+  bakeBody: boolean;
   drawGrid(ctx: CanvasRenderingContext2D): void;
   /** Segmento centrado en (cx, cy) de lado `size`. */
   drawSegment(
@@ -72,33 +79,53 @@ export interface SnakeSkin {
   ): void;
 }
 
-function eyeOffsets(dir: Direction, size: number) {
+// Offsets de los ojos por dirección para size = 1 (se multiplican por size).
+// Tabla precomputada: sin arrays/objetos nuevos por frame.
+type EyePair = readonly [
+  { readonly x: number; readonly y: number },
+  { readonly x: number; readonly y: number },
+];
+function eyeUnit(dir: Direction): EyePair {
   const v = DIR_VECTORS[dir];
-  const fwd = size * 0.18;
-  const side = size * 0.22;
-  return [-1, 1].map((s) => ({
+  const fwd = 0.18;
+  const side = 0.22;
+  const eye = (s: number) => ({
     x: v.dx * fwd + -v.dy * side * s,
     y: v.dy * fwd + v.dx * side * s,
-  }));
+  });
+  return [eye(-1), eye(1)];
 }
+const EYE_OFFSETS: Record<Direction, EyePair> = {
+  up: eyeUnit("up"),
+  down: eyeUnit("down"),
+  left: eyeUnit("left"),
+  right: eyeUnit("right"),
+};
 
 // ── CLÁSICO: look original (neón verde, cuerpo translúcido, glow) ──────────
 
+const CLASICO_COLORS: SnakeSkinColors = {
+  body: "#00ff88",
+  head: "#00ff88",
+  eyes: "#fff",
+  grid: "#00ff88",
+  particle: "#00ff88",
+  fruitGlow: "rgba(255, 255, 255, 0.55)",
+  fallback: "#ff006e",
+};
+// Colores con alpha fija precalculados (sin withAlpha por frame).
+const CLASICO_GRID = withAlpha(CLASICO_COLORS.grid, 0.06);
+const CLASICO_FILL_BODY = withAlpha(CLASICO_COLORS.body, 0.25);
+const CLASICO_FILL_HEAD = withAlpha(CLASICO_COLORS.head, 0.25);
+
 const clasico: SnakeSkin = {
   name: "CLÁSICO",
-  colors: {
-    body: "#00ff88",
-    head: "#00ff88",
-    eyes: "#fff",
-    grid: "#00ff88",
-    particle: "#00ff88",
-    fruitGlow: "rgba(255, 255, 255, 0.55)",
-    fallback: "#ff006e",
-  },
+  colors: CLASICO_COLORS,
   boardBg: null,
+  bakeBody: true,
   drawGrid(ctx) {
     ctx.save();
-    ctx.strokeStyle = withAlpha(this.colors.grid, 0.06);
+    ctx.strokeStyle = CLASICO_GRID;
     ctx.lineWidth = 1;
     traceGrid(ctx);
     ctx.stroke();
@@ -111,7 +138,7 @@ const clasico: SnakeSkin = {
     ctx.lineWidth = 2;
     ctx.lineJoin = "round";
     ctx.strokeStyle = color;
-    ctx.fillStyle = withAlpha(color, 0.25);
+    ctx.fillStyle = isHead ? CLASICO_FILL_HEAD : CLASICO_FILL_BODY;
     ctx.shadowColor = color;
     ctx.shadowBlur = 12;
     ctx.beginPath();
@@ -125,9 +152,9 @@ const clasico: SnakeSkin = {
     ctx.globalAlpha = alpha;
     ctx.fillStyle = this.colors.eyes;
     ctx.shadowBlur = 0;
-    for (const e of eyeOffsets(dir, size)) {
+    for (const e of EYE_OFFSETS[dir]) {
       ctx.beginPath();
-      ctx.arc(e.x, e.y, size * 0.09, 0, Math.PI * 2);
+      ctx.arc(e.x * size, e.y * size, size * 0.09, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -149,21 +176,27 @@ const clasico: SnakeSkin = {
 
 // ── NEÓN: fondo negro, synthwave cian/magenta, relleno 0.55 + trazo + glow ──
 
+const NEON_COLORS: SnakeSkinColors = {
+  body: "#00f5ff",
+  head: "#ff006e",
+  eyes: "#f5ff00",
+  grid: "#ff006e",
+  particle: "#f5ff00",
+  fruitGlow: "#00f5ff",
+  fallback: "#ff006e",
+};
+const NEON_GRID = withAlpha(NEON_COLORS.grid, 0.16);
+const NEON_FILL_BODY = withAlpha(NEON_COLORS.body, 0.55);
+const NEON_FILL_HEAD = withAlpha(NEON_COLORS.head, 0.55);
+
 const neon: SnakeSkin = {
   name: "NEÓN",
-  colors: {
-    body: "#00f5ff",
-    head: "#ff006e",
-    eyes: "#f5ff00",
-    grid: "#ff006e",
-    particle: "#f5ff00",
-    fruitGlow: "#00f5ff",
-    fallback: "#ff006e",
-  },
+  colors: NEON_COLORS,
   boardBg: "#000",
+  bakeBody: true,
   drawGrid(ctx) {
     ctx.save();
-    ctx.strokeStyle = withAlpha(this.colors.grid, 0.16);
+    ctx.strokeStyle = NEON_GRID;
     ctx.lineWidth = 1;
     ctx.shadowColor = this.colors.grid;
     ctx.shadowBlur = 4;
@@ -179,7 +212,7 @@ const neon: SnakeSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowColor = color;
     ctx.shadowBlur = alpha < 0.5 ? 8 : 15;
-    ctx.fillStyle = withAlpha(color, 0.55);
+    ctx.fillStyle = isHead ? NEON_FILL_HEAD : NEON_FILL_BODY;
     ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
@@ -192,9 +225,9 @@ const neon: SnakeSkin = {
     ctx.fillStyle = this.colors.eyes;
     ctx.shadowColor = this.colors.eyes;
     ctx.shadowBlur = 6;
-    for (const e of eyeOffsets(dir, size)) {
+    for (const e of EYE_OFFSETS[dir]) {
       ctx.beginPath();
-      ctx.arc(e.x, e.y, size * 0.08, 0, Math.PI * 2);
+      ctx.arc(e.x * size, e.y * size, size * 0.08, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -240,15 +273,19 @@ const retro: SnakeSkin = {
     fallback: "#c05060",
   },
   boardBg: "#1a1a2e",
+  bakeBody: false,
   drawGrid(ctx) {
     // Rejilla de puntos en las esquinas de cada celda.
     ctx.save();
+    // Un solo path + 1 fill (rects disjuntos: mismo resultado que N fillRect).
     ctx.fillStyle = this.colors.grid;
+    ctx.beginPath();
     for (let x = 0; x <= COLS; x++) {
       for (let y = 0; y <= ROWS; y++) {
-        ctx.fillRect(x * CELL - 1, y * CELL - 1, 2, 2);
+        ctx.rect(x * CELL - 1, y * CELL - 1, 2, 2);
       }
     }
+    ctx.fill();
     ctx.restore();
   },
   drawSegment(ctx, cx, cy, size, isHead, alpha = 1) {
@@ -278,10 +315,10 @@ const retro: SnakeSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowBlur = 0;
     ctx.fillStyle = this.colors.eyes;
-    for (const e of eyeOffsets(dir, size)) {
+    for (const e of EYE_OFFSETS[dir]) {
       ctx.fillRect(
-        Math.round(e.x - RETRO_PX / 2),
-        Math.round(e.y - RETRO_PX / 2),
+        Math.round(e.x * size - RETRO_PX / 2),
+        Math.round(e.y * size - RETRO_PX / 2),
         RETRO_PX,
         RETRO_PX,
       );
@@ -393,6 +430,60 @@ function pixelSprite(
 }
 
 export const SKINS: Record<SkinId, SnakeSkin> = { clasico, neon, retro };
+
+// ── Caché offscreen por skin (SPEC 12: shadowBlur horneado) ─────────────────
+
+/** Margen alrededor del segmento para no recortar el halo (blur ≤ 15). */
+export const SPRITE_PAD = 32;
+
+export interface SkinCache {
+  /** Rejilla completa (800×600) con su glow horneado; null = dibujar en vivo. */
+  grid: HTMLCanvasElement | null;
+  /**
+   * Segmento de cuerpo (SEGMENT_SIZE, alpha 1) con glow; se dibuja centrado en
+   * (cx, cy) con `drawImage(body, cx - half, cy - half)`. null = en vivo.
+   */
+  body: HTMLCanvasElement | null;
+  /** Mitad del lado del sprite de cuerpo (SEGMENT_SIZE / 2 + SPRITE_PAD). */
+  bodyHalf: number;
+}
+
+function offscreen(
+  w: number,
+  h: number,
+): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  return ctx ? { canvas, ctx } : null;
+}
+
+/**
+ * Pre-renderiza la rejilla y el segmento de cuerpo de la skin. Llamar al crear
+ * el motor y en cada `setSkin` (una sola caché viva por partida).
+ */
+export function buildSkinCache(skin: SnakeSkin): SkinCache {
+  const gridOff = offscreen(WIDTH, HEIGHT);
+  if (gridOff) skin.drawGrid(gridOff.ctx);
+
+  const bodyHalf = SEGMENT_SIZE / 2 + SPRITE_PAD;
+  let body: HTMLCanvasElement | null = null;
+  if (skin.bakeBody) {
+    // Centro entero, como las celdas en reposo: mismos bordes de píxel.
+    const side = bodyHalf * 2;
+    const off = offscreen(side, side);
+    if (off) {
+      skin.drawSegment(off.ctx, bodyHalf, bodyHalf, SEGMENT_SIZE, false);
+      body = off.canvas;
+    }
+  }
+  return { grid: gridOff ? gridOff.canvas : null, body, bodyHalf };
+}
 
 export const DEFAULT_SKIN: SkinId = "clasico";
 

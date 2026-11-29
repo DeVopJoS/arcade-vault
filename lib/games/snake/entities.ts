@@ -1,10 +1,11 @@
-import type { SnakeSkin } from "./skins";
+import type { SkinCache, SnakeSkin } from "./skins";
 import { FRUITS, type FruitName, type SpriteRect } from "./sprites";
 import {
   CELL,
   COLS,
   DIR_VECTORS,
   ROWS,
+  SEGMENT_SIZE,
   clamp,
   easeOutBack,
   easeOutCubic,
@@ -128,16 +129,29 @@ export function stepSnake(
     }
   }
 
-  const old = snake.segments;
-  // prev[i] = posición anterior del segmento i (la cabeza nueva parte de la vieja).
-  snake.prev = old.map((c) => ({ ...c }));
-  snake.segments = [next, ...old];
+  const segs = snake.segments;
+  const prev = snake.prev;
+  const n = segs.length;
+  // prev[i] = posición anterior del segmento i (la cabeza nueva parte de la
+  // vieja). Se reutilizan los objetos de `prev` (sin copiar arrays por paso).
+  for (let i = 0; i < n; i++) {
+    const p = prev[i];
+    if (p) {
+      p.x = segs[i].x;
+      p.y = segs[i].y;
+    } else {
+      prev[i] = { x: segs[i].x, y: segs[i].y };
+    }
+  }
+  prev.length = n;
   if (growing) {
     // El segmento nuevo (cola) nace en la cola vieja.
-    snake.prev.push({ ...old[old.length - 1] });
+    prev.push({ x: segs[n - 1].x, y: segs[n - 1].y });
+    segs.unshift(next);
     if (snake.grow > 0) snake.grow--;
   } else {
-    snake.segments.pop();
+    segs.pop();
+    segs.unshift(next);
   }
   return { collision: null, ate };
 }
@@ -187,24 +201,35 @@ export function createBurst(
   return out;
 }
 
-/** Actualiza partículas in-place (dt en ms) y devuelve solo las vivas. */
+/**
+ * Actualiza partículas (dt en ms) y compacta el array in-place quitando las
+ * muertas (sin arrays nuevos por frame). Devuelve el mismo array.
+ */
 export function updateParticles(particles: Particle[], dt: number): Particle[] {
   const s = dt / 1000;
-  const alive: Particle[] = [];
-  for (const p of particles) {
+  let w = 0;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
     p.life -= dt;
     if (p.life <= 0) continue;
     p.x += p.vx * s;
     p.y += p.vy * s;
-    alive.push(p);
+    particles[w++] = p;
   }
-  return alive;
+  particles.length = w;
+  return particles;
 }
 
 // ── Dibujo (delegado en la skin activa) ─────────────────────────────────────
 
-export function drawGrid(ctx: CanvasRenderingContext2D, skin: SnakeSkin): void {
-  skin.drawGrid(ctx);
+/** Rejilla: capa offscreen de la caché (1 drawImage) o en vivo si no hay. */
+export function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  skin: SnakeSkin,
+  cache: SkinCache | null,
+): void {
+  if (cache?.grid) ctx.drawImage(cache.grid, 0, 0);
+  else skin.drawGrid(ctx);
 }
 
 function fitSprite(rect: SpriteRect): { w: number; h: number } {
@@ -287,16 +312,24 @@ export function drawSnake(
   progress: number,
   pulse: number,
   visible: boolean,
+  cache: SkinCache | null,
 ): void {
   if (!visible) return;
-  const size = CELL - 6;
+  const size = SEGMENT_SIZE;
   const p = clamp(progress, 0, 1);
+  const body = cache ? cache.body : null;
+  const half = cache ? cache.bodyHalf : 0;
   for (let i = snake.segments.length - 1; i >= 0; i--) {
     const cur = snake.segments[i];
     const prv = snake.prev[i] ?? cur;
     const cx = lerp(prv.x, cur.x, p) * CELL + CELL / 2;
     const cy = lerp(prv.y, cur.y, p) * CELL + CELL / 2;
     const isHead = i === 0;
+    if (!isHead && body) {
+      // Sprite con glow horneado (sin shadowBlur por segmento).
+      ctx.drawImage(body, cx - half, cy - half);
+      continue;
+    }
     const s = size * (isHead ? 1 + 0.15 * clamp(pulse, 0, 1) : 1);
     skin.drawSegment(ctx, cx, cy, s, isHead);
     if (isHead) {

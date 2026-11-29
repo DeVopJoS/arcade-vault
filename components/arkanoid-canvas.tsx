@@ -71,15 +71,19 @@ export default function ArkanoidCanvas({
     gameRef.current?.setSkin(skin ?? "");
   }, [skin]);
 
-  useImperativeHandle(ref, () => ({
-    pause: () => gameRef.current?.pause(),
-    resume: () => gameRef.current?.resume(),
-    restart: () => gameRef.current?.restart(),
-    // Gamepad genérico (SPEC 10): solo se reenvían acciones válidas del juego
-    setInput: (action: string, down: boolean) => {
-      if (isArkanoidAction(action)) gameRef.current?.setInput(action, down);
-    },
-  }));
+  useImperativeHandle(
+    ref,
+    () => ({
+      pause: () => gameRef.current?.pause(),
+      resume: () => gameRef.current?.resume(),
+      restart: () => gameRef.current?.restart(),
+      // Gamepad genérico (SPEC 10): solo se reenvían acciones válidas del juego
+      setInput: (action: string, down: boolean) => {
+        if (isArkanoidAction(action)) gameRef.current?.setInput(action, down);
+      },
+    }),
+    [],
+  ); // el handle solo lee refs: estable entre renders
 
   return (
     <>

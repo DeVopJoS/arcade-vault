@@ -130,20 +130,26 @@ const clasico: TetrisSkin = {
 
 // ── NEÓN: fondo negro, saturados, relleno 0.55 + trazo + glow por color ────
 
+const NEON_COLORS: readonly (string | null)[] = [
+  null,
+  "#00ffff",
+  "#ffff00",
+  "#ff00ff",
+  "#00ff00",
+  "#ff0040",
+  "#00aaff",
+  "#ff8000",
+  "#8000ff",
+];
+const NEON_ACCENT = "#00ffff";
+// Precalculados una vez (antes: withAlpha por bloque y por frame).
+const NEON_FILLS = NEON_COLORS.map((c) => (c ? withAlpha(c, 0.55) : null));
+const NEON_GRID = withAlpha(NEON_ACCENT, 0.1);
+
 const neon: TetrisSkin = {
   name: "NEÓN",
-  colors: [
-    null,
-    "#00ffff",
-    "#ffff00",
-    "#ff00ff",
-    "#00ff00",
-    "#ff0040",
-    "#00aaff",
-    "#ff8000",
-    "#8000ff",
-  ],
-  accent: "#00ffff",
+  colors: NEON_COLORS,
+  accent: NEON_ACCENT,
   text: "#00ffff",
   boardBg: "#000",
   drawBlock(ctx, x, y, colorIndex, size, alpha = 1) {
@@ -153,7 +159,7 @@ const neon: TetrisSkin = {
     ctx.globalAlpha = alpha;
     ctx.shadowColor = c;
     ctx.shadowBlur = alpha < 0.5 ? 8 : 15;
-    ctx.fillStyle = withAlpha(c, 0.55);
+    ctx.fillStyle = NEON_FILLS[colorIndex] ?? c;
     ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
     ctx.strokeStyle = c;
     ctx.lineWidth = 1.5;
@@ -162,7 +168,7 @@ const neon: TetrisSkin = {
   },
   drawWell(ctx) {
     ctx.save();
-    ctx.strokeStyle = withAlpha(this.accent, 0.1);
+    ctx.strokeStyle = NEON_GRID;
     ctx.lineWidth = 1;
     traceWellGrid(ctx);
     ctx.stroke();
@@ -193,19 +199,23 @@ const neon: TetrisSkin = {
 
 const RETRO_PX = 4; // paso de la textura pixel
 
+const RETRO_COLORS: readonly (string | null)[] = [
+  null,
+  "#3ab8c8",
+  "#d4b840",
+  "#9a50a8",
+  "#60a060",
+  "#c05060",
+  "#7090d8",
+  "#d08030",
+  "#808080",
+];
+// Precalculado una vez (antes: darken por bloque y por frame).
+const RETRO_TEXTURES = RETRO_COLORS.map((c) => (c ? darken(c, 60, 0.7) : null));
+
 const retro: TetrisSkin = {
   name: "RETRO",
-  colors: [
-    null,
-    "#3ab8c8",
-    "#d4b840",
-    "#9a50a8",
-    "#60a060",
-    "#c05060",
-    "#7090d8",
-    "#d08030",
-    "#808080",
-  ],
+  colors: RETRO_COLORS,
   accent: "#4a4a78",
   text: "#e8e0c8",
   boardBg: "#1a1a2e",
@@ -221,7 +231,7 @@ const retro: TetrisSkin = {
     ctx.fillStyle = c;
     ctx.fillRect(bx, by, bw, bw);
     // Textura: líneas de 1 px oscurecidas cada RETRO_PX px (rejilla pixel).
-    ctx.fillStyle = darken(c, 60, 0.7);
+    ctx.fillStyle = RETRO_TEXTURES[colorIndex] ?? c;
     for (let i = RETRO_PX; i < bw; i += RETRO_PX) {
       ctx.fillRect(bx + i, by, 1, bw);
       ctx.fillRect(bx, by + i, bw, 1);
@@ -259,6 +269,46 @@ const retro: TetrisSkin = {
 export const SKINS: Record<SkinId, TetrisSkin> = { clasico, neon, retro };
 
 export const DEFAULT_SKIN: SkinId = "clasico";
+
+// ── Caché de sprites de bloque (patrón SPEC 12) ─────────────────────────────
+// Cada tipo × {normal, fantasma} se pre-renderiza una vez por skin con el
+// glow/textura horneado; el motor solo hace drawImage por celda.
+
+/** Alpha de la pieza fantasma. */
+export const GHOST_ALPHA = 0.2;
+/** Margen alrededor del bloque para no recortar el halo (blur máx. 15). */
+export const SPRITE_PAD = 24;
+
+export interface BlockSprites {
+  /** Indexado por tipo (1..8); null = sin sprite (celda vacía). */
+  normal: (HTMLCanvasElement | null)[];
+  ghost: (HTMLCanvasElement | null)[];
+}
+
+function renderSprite(
+  skin: TetrisSkin,
+  type: number,
+  alpha: number,
+): HTMLCanvasElement | null {
+  if (!skin.colors[type]) return null;
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = BLOCK + SPRITE_PAD * 2;
+  const sctx = sprite.getContext("2d");
+  if (!sctx) return null;
+  skin.drawBlock(sctx, SPRITE_PAD, SPRITE_PAD, type, BLOCK, alpha);
+  return sprite;
+}
+
+/** Construye los sprites de bloque de una skin (llamar tras montar). */
+export function buildBlockSprites(skin: TetrisSkin): BlockSprites {
+  const normal: (HTMLCanvasElement | null)[] = [];
+  const ghost: (HTMLCanvasElement | null)[] = [];
+  for (let t = 0; t < skin.colors.length; t++) {
+    normal.push(renderSprite(skin, t, 1));
+    ghost.push(renderSprite(skin, t, GHOST_ALPHA));
+  }
+  return { normal, ghost };
+}
 
 /** Fondo del canvas: `boardBg` o transparente (clearRect) si es null. */
 export function paintBoard(

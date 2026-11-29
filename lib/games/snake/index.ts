@@ -9,9 +9,11 @@ import {
   drawParticles,
   drawSnake,
   EAT_MS,
+  FLOAT_PERIOD_MS,
   PULSE_MS,
   queueTurn,
   spawnFruit,
+  SPAWN_MS,
   stepSnake,
   updateParticles,
   type EatEffect,
@@ -20,10 +22,12 @@ import {
   type Snake,
 } from "./entities";
 import {
+  buildSkinCache,
   DEFAULT_SKIN,
   isSkinId,
   paintBoard,
   SKINS,
+  type SkinCache,
   type SkinId,
 } from "./skins";
 import { FRUIT_SHEET } from "./sprites";
@@ -96,6 +100,9 @@ export function createSnakeGame(
   let img: HTMLImageElement | null = null;
   let skinId: SkinId = isSkinId(options.skin) ? options.skin : DEFAULT_SKIN;
   let skin = SKINS[skinId];
+  // Sprites offscreen (rejilla + cuerpo con glow horneado) de la skin activa.
+  // Se crea en start() (document solo ahí) y se rehace en setSkin.
+  let skinCache: SkinCache | null = null;
 
   let score = 0;
   let level = 1;
@@ -177,10 +184,20 @@ export function createSnakeGame(
   }
 
   function update(dt: number) {
-    if (fruit) fruit.age += dt;
-    for (const e of eatEffects) e.age += dt;
-    eatEffects = eatEffects.filter((e) => e.age < EAT_MS);
-    particles = updateParticles(particles, dt);
+    if (fruit) {
+      fruit.age += dt;
+      // Tope: ya pasó la aparición; restar un periodo conserva la fase del flotado.
+      if (fruit.age > SPAWN_MS + FLOAT_PERIOD_MS) fruit.age -= FLOAT_PERIOD_MS;
+    }
+    // Compactación in-place (sin arrays nuevos por frame).
+    let w = 0;
+    for (let i = 0; i < eatEffects.length; i++) {
+      const e = eatEffects[i];
+      e.age += dt;
+      if (e.age < EAT_MS) eatEffects[w++] = e;
+    }
+    eatEffects.length = w;
+    updateParticles(particles, dt);
     if (pulseAge < PULSE_MS) pulseAge += dt;
 
     if (deathAge !== null) {
@@ -207,7 +224,7 @@ export function createSnakeGame(
   function draw() {
     if (!ctx) return;
     paintBoard(ctx, skin);
-    drawGrid(ctx, skin);
+    drawGrid(ctx, skin, skinCache);
 
     if (fruit) drawFruit(ctx, skin, img, fruit);
     for (const e of eatEffects) drawEatEffect(ctx, skin, img, e);
@@ -220,7 +237,7 @@ export function createSnakeGame(
       deathAge === null
         ? true
         : Math.floor((deathAge / DEATH_MS) * 6) % 2 === 1;
-    drawSnake(ctx, skin, snake, progress, pulse, visible);
+    drawSnake(ctx, skin, snake, progress, pulse, visible, skinCache);
     drawParticles(ctx, skin, particles);
   }
 
@@ -304,6 +321,7 @@ export function createSnakeGame(
       };
       image.src = spriteUrl;
       img = image;
+      skinCache = buildSkinCache(skin);
 
       resetGame();
       draw();
@@ -343,6 +361,7 @@ export function createSnakeGame(
         img.onerror = null;
       }
       img = null;
+      skinCache = null;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("pointerdown", onPointerDown);
@@ -358,6 +377,7 @@ export function createSnakeGame(
       if (next === skinId) return;
       skinId = next;
       skin = SKINS[next];
+      if (started && !destroyed) skinCache = buildSkinCache(skin);
       // Solo render: score/nivel/estado intactos. Redibuja aunque esté en pausa.
       if (started && !destroyed) draw();
     },
