@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/components/session-provider";
+import { PasswordRules } from "@/components/password-rules";
 import { createClient } from "@/lib/supabase/client";
 import {
   authErrorMessage,
@@ -271,11 +272,10 @@ export function AuthForm() {
             onChange={(e) => setPass(e.target.value)}
             placeholder="••••••••"
             autoComplete={tab === "in" ? "current-password" : "new-password"}
+            aria-describedby={tab === "up" ? "auth-pass-rules" : undefined}
             required
           />
-          {tab === "up" && (
-            <span className="field-hint">Mínimo 8 caracteres</span>
-          )}
+          {tab === "up" && <PasswordRules id="auth-pass-rules" value={pass} />}
         </div>
 
         {tab === "in" && (

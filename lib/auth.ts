@@ -18,11 +18,32 @@ export function validateUsername(u: string): string | null {
   return null;
 }
 
+// SPEC 14: mismas reglas que Supabase Auth → "Lowercase, uppercase letters,
+// digits and symbols". Set de símbolos idéntico al de Supabase.
+export type PasswordRule = "length" | "lower" | "upper" | "digit" | "symbol";
+export const PASSWORD_SYMBOLS = "!@#$%^&*()_+-=[]{};'\\:\"|<>?,./`~";
+
+export type PasswordCheck = { id: PasswordRule; label: string; ok: boolean };
+
+/** Estado de cada regla de contraseña (fuente única para UI y validación). */
+export function passwordChecks(p: string): PasswordCheck[] {
+  return [
+    { id: "length", label: "8+ caracteres", ok: p.length >= PASSWORD_MIN },
+    { id: "lower", label: "una minúscula", ok: /[a-z]/.test(p) },
+    { id: "upper", label: "una mayúscula", ok: /[A-Z]/.test(p) },
+    { id: "digit", label: "un número", ok: /[0-9]/.test(p) },
+    {
+      id: "symbol",
+      label: "un símbolo",
+      ok: [...p].some((c) => PASSWORD_SYMBOLS.includes(c)),
+    },
+  ];
+}
+
 export function validatePassword(p: string): string | null {
-  if (p.length < PASSWORD_MIN) {
-    return `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`;
-  }
-  return null;
+  const missing = passwordChecks(p).filter((c) => !c.ok);
+  if (missing.length === 0) return null;
+  return `Falta: ${missing.map((c) => c.label).join(", ")}.`;
 }
 
 const MESSAGES: Record<string, string> = {
@@ -31,7 +52,8 @@ const MESSAGES: Record<string, string> = {
     "Aún no confirmaste tu correo. Revisa tu bandeja de entrada.",
   user_already_exists: "Ya existe una cuenta con ese correo.",
   email_exists: "Ya existe una cuenta con ese correo.",
-  weak_password: "La contraseña es demasiado débil. Prueba con otra más larga.",
+  weak_password:
+    "La contraseña no cumple los requisitos: mínimo 8 caracteres con minúscula, mayúscula, número y símbolo.",
   same_password: "La nueva contraseña debe ser distinta de la anterior.",
   over_email_send_rate_limit:
     "Se enviaron demasiados correos. Espera unos minutos e inténtalo de nuevo.",
