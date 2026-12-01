@@ -1633,7 +1633,7 @@ a {
   list-style: none;
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 .pw-rules li {
   display: flex;
