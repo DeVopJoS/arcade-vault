@@ -1,6 +1,6 @@
 # SPEC 14 — Hardening de seguridad (Supabase + headers Next.js)
 
-> **Status:** Aprobado
+> **Status:** Implementado
 > **Depends on:** SPEC 06 (`scores`, `scores_best`, `game_stats`), SPEC 13 (Supabase Auth, `lib/auth.ts`, `scores.user_id`)
 > **Date:** 2026-11-30
 > **Objective:** Cerrar los puntos del checklist `references/security/security-checklist.md` revocando privilegios sobrantes en la BD, quitando el acceso público a `rls_auto_enable()`, endureciendo la configuración de Supabase Auth (con validación de contraseña alineada en cliente) y enviando headers de seguridad desde Next.js.
