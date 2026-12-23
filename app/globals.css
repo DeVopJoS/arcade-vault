@@ -3684,3 +3684,66 @@ a {
     display: none;
   }
 }
+
+/* ===== /contador: Pokémon counter ===== */
+.pk-lens {
+  display: grid;
+  place-items: center;
+  width: min(280px, 72vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid var(--cyan);
+  background: radial-gradient(circle at 50% 40%, var(--bg-3), var(--bg) 70%);
+  box-shadow:
+    0 0 0 8px var(--bg-2),
+    0 0 0 10px var(--magenta),
+    0 0 40px rgba(0, 245, 255, 0.25);
+}
+
+.pk-art {
+  width: 82%;
+  height: auto;
+  image-rendering: auto;
+  animation: pk-pop 260ms ease-out;
+}
+
+@keyframes pk-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.pk-btn {
+  font-family: var(--pixel);
+  font-size: 12px;
+  padding: 16px 24px;
+  background: var(--magenta);
+  color: var(--ink);
+  border: 0;
+  box-shadow: 4px 4px 0 var(--cyan);
+  cursor: pointer;
+  transition:
+    transform 80ms,
+    box-shadow 80ms;
+}
+
+.pk-btn:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 var(--cyan);
+}
+
+.pk-btn:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-art {
+    animation: none;
+  }
+}
