@@ -1623,6 +1623,49 @@ a {
   border-color: rgba(255, 0, 110, 0.6);
 }
 
+/* SPEC 14: reglas de contraseña — un LED pixel por regla, verde al cumplirse */
+.pw-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 6px 14px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+.pw-rules li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: color 140ms;
+}
+.pw-led {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ink-faint);
+  transition:
+    background 140ms,
+    border-color 140ms,
+    box-shadow 140ms;
+}
+.pw-rules li.ok {
+  color: var(--ink);
+}
+.pw-rules li.ok .pw-led {
+  background: var(--green);
+  border-color: var(--green);
+  box-shadow: 0 0 6px rgba(0, 255, 136, 0.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pw-rules li,
+  .pw-led {
+    transition: none;
+  }
+}
+
 .auth-forgot {
   display: flex;
   justify-content: flex-end;
@@ -3639,5 +3682,68 @@ a {
   .av-mobile-backdrop.is-playing,
   .av-mobile-panel.is-playing {
     display: none;
+  }
+}
+
+/* ===== /contador: Pokémon counter ===== */
+.pk-lens {
+  display: grid;
+  place-items: center;
+  width: min(280px, 72vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid var(--cyan);
+  background: radial-gradient(circle at 50% 40%, var(--bg-3), var(--bg) 70%);
+  box-shadow:
+    0 0 0 8px var(--bg-2),
+    0 0 0 10px var(--magenta),
+    0 0 40px rgba(0, 245, 255, 0.25);
+}
+
+.pk-art {
+  width: 82%;
+  height: auto;
+  image-rendering: auto;
+  animation: pk-pop 260ms ease-out;
+}
+
+@keyframes pk-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.pk-btn {
+  font-family: var(--pixel);
+  font-size: 12px;
+  padding: 16px 24px;
+  background: var(--magenta);
+  color: var(--ink);
+  border: 0;
+  box-shadow: 4px 4px 0 var(--cyan);
+  cursor: pointer;
+  transition:
+    transform 80ms,
+    box-shadow 80ms;
+}
+
+.pk-btn:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 var(--cyan);
+}
+
+.pk-btn:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-art {
+    animation: none;
   }
 }

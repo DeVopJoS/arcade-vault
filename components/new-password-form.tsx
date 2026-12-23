@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/components/session-provider";
 import { AuthAlert, AuthShell, type FormStatus } from "@/components/auth-form";
+import { PasswordRules } from "@/components/password-rules";
 import { createClient } from "@/lib/supabase/client";
 import { authErrorMessage, validatePassword } from "@/lib/auth";
 
@@ -70,9 +71,10 @@ export function NewPasswordForm() {
             placeholder="••••••••"
             autoComplete="new-password"
             autoFocus
+            aria-describedby="auth-pass-rules"
             required
           />
-          <span className="field-hint">Mínimo 8 caracteres</span>
+          <PasswordRules id="auth-pass-rules" value={pass} />
         </div>
         <div className="field">
           <label htmlFor="auth-pass2">Confirmar contraseña</label>
