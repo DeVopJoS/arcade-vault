@@ -7,10 +7,10 @@ import { AuthAlert, AuthShell, type FormStatus } from "@/components/auth-form";
 import { createClient } from "@/lib/supabase/client";
 import { authErrorMessage, validateUsername } from "@/lib/auth";
 
-/** /auth/nombre: elegir username (cuentas OAuth sin user_metadata.username). */
+/** /auth/nombre: elegir username (cuentas OAuth sin profiles.username). */
 export function UsernameForm() {
   const router = useRouter();
-  const { user, loading } = useSession();
+  const { user, loading, refreshProfile } = useSession();
   const [username, setUsername] = useState("");
   const [status, setStatus] = useState<FormStatus>({ kind: "idle" });
   const busy = status.kind === "enviando";
@@ -30,12 +30,22 @@ export function UsernameForm() {
     if (invalid) return setStatus({ kind: "error", message: invalid });
 
     setStatus({ kind: "enviando" });
-    const { error } = await createClient().auth.updateUser({
-      data: { username: name },
-    });
+    const supabase = createClient();
+    // SPEC 15: fuente de verdad = profiles (RPC; único y validado en BD).
+    const { error } = await supabase.rpc("set_username", { p_name: name });
     if (error) {
-      return setStatus({ kind: "error", message: authErrorMessage(error) });
+      // El RPC devuelve el código en message (p. ej. "username_taken").
+      return setStatus({
+        kind: "error",
+        message: authErrorMessage({
+          code: error.message,
+          message: error.message,
+        }),
+      });
     }
+    // Copia en user_metadata: no bloquea ni decide nada.
+    void supabase.auth.updateUser({ data: { username: name } }).catch(() => {});
+    refreshProfile();
     router.replace("/");
   };
 

@@ -139,6 +139,17 @@ export function AuthForm() {
     if (invalid) return fail(invalid);
 
     setStatus({ kind: "enviando" });
+
+    // SPEC 15: username único (profiles). Si el RPC falla se sigue: el trigger
+    // de la BD rechaza igualmente un nombre tomado.
+    const { data: available, error: availError } = await supabase.rpc(
+      "username_available",
+      { p_name: name },
+    );
+    if (!availError && available === false) {
+      return fail(authErrorMessage({ code: "username_taken", message: "" }));
+    }
+
     const { data, error } = await supabase.auth.signUp({
       email: mail,
       password: pass,
@@ -147,7 +158,25 @@ export function AuthForm() {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
     });
-    if (error) return fail(authErrorMessage(error));
+    if (error) {
+      // Sin enumeración: un correo ya registrado se ve como un registro normal.
+      if (
+        error.code === "user_already_exists" ||
+        error.code === "email_exists"
+      ) {
+        setPass("");
+        setStatus({ kind: "revisa-correo", email: mail });
+        return;
+      }
+      // Fallo del trigger handle_new_user (p. ej. carrera por el mismo nombre).
+      if (
+        error.code === "unexpected_failure" ||
+        /database error saving new user/i.test(error.message)
+      ) {
+        return fail(authErrorMessage({ code: "signup_db_error", message: "" }));
+      }
+      return fail(authErrorMessage(error));
+    }
     if (data.session) {
       router.replace("/"); // confirmación de correo desactivada
       return;

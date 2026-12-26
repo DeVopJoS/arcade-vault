@@ -83,6 +83,13 @@ const MESSAGES: Record<string, string> = {
   session_not_found: "Tu sesión expiró. Inicia sesión de nuevo.",
   session_expired: "Tu sesión expiró. Inicia sesión de nuevo.",
   user_banned: "Esta cuenta está suspendida.",
+  // RPC set_username / username_available (SPEC 15)
+  username_taken: "Ese usuario ya está en uso.",
+  signup_db_error:
+    "Ese usuario ya está en uso o hubo un error. Inténtalo de nuevo.",
+  invalid_username: "Usa solo letras A–Z, números y guion bajo (3–10).",
+  username_already_set: "Tu cuenta ya tiene un nombre de jugador.",
+  not_authenticated: "Tu sesión expiró. Inicia sesión de nuevo.",
   // Códigos propios del callback (/auth?error=<código>)
   missing_code: "El enlace es inválido o expiró. Solicita uno nuevo.",
   access_denied: "Cancelaste el inicio de sesión.",
@@ -126,7 +133,7 @@ const SAFE_NEXT_BASE = "http://arcade-vault.local";
  */
 export function safeNext(next: string | null): string {
   if (!next) return "/";
-   
+
   if (/[\u0000-\u001f\u007f\\]/.test(next)) return "/";
   if (!next.startsWith("/") || next.startsWith("//")) return "/";
   try {
