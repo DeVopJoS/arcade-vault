@@ -37,6 +37,7 @@ Modelo: `components/asteroids-canvas.tsx`.
 - `lib/data.ts`: añadir a `GAMES` (`id`, `title`, `short`, `long`, `cat`, `cover: CoverClass`, `color: NeonColor`, `best`, `plays`). Hoy `GAMES` solo lista `rocas`; `CoverClass` ya prevé 8 portadas (`cover-bricks`, `cover-tetro`, …).
 - Supabase `public.scores`: CHECK `scores_game_id_chk` limita `game_id` a una lista cerrada (8 ids de la spec 06: `bloque-buster, caida, serpentina, gloton, invasores, rocas, ranaria, duelo-pixel`). **Un id fuera de la lista falla en el insert** → migración que reemplaza el CHECK (drop + add con la lista completa vigente). Leer el CHECK real antes de redactar el SQL.
 - Mapeo de ids de las referencias (propuesto, confirmar con el usuario): `03-tetris → caida`, `04-arkanoid → bloque-buster`.
+- Supabase `private.game_score_limits` (SPEC 15): el trigger `scores_before_insert` rechaza (`unknown_game`) cualquier `game_id` sin fila aquí, y `score_out_of_range` fuera de `0..max_score`. **Juego nuevo = migración con `insert into private.game_score_limits (game_id, max_score)`**, con el cálculo del tope comentado (sin fin: ≈5× máximo realista; finito: máximo teórico exacto).
 - Sin código de leaderboard nuevo: `submitScore`, `fetchLeaderboard` (vista `scores_best`), `fetchGameStats` (vista `game_stats`) y `HallOfFame` ya trabajan por `game_id`.
 - Tras la migración: `get_advisors` (security) sin problemas nuevos; borrar filas de prueba.
 

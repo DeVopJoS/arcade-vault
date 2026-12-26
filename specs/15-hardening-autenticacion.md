@@ -50,7 +50,7 @@ Antes de tocar rutas Next: leer los docs relevantes en `node_modules/next/dist/d
   - Si `user_id` es null y `upper(player_name)` coincide con un `profiles.username` → excepción `reserved_name`.
   - `game_id` debe existir en `game_score_limits`. Si no existe → excepción `unknown_game`.
   - `score` debe estar entre `0` y el `max_score` del juego. Si no → excepción `score_out_of_range`.
-- **Tabla `public.game_score_limits(game_id, max_score)`:**
+- **Tabla `private.game_score_limits(game_id, max_score)`** (creada en `public` y movida a `private` en el paso 8):
   - Una fila por juego del catálogo: `rocas`, `caida`, `bloque-buster`, `serpentina`, `ranaria`.
   - Los topes se derivan del código de cada juego (`lib/games/<name>/`) durante la implementación. Se estima un máximo realista de una partida y se fija ≈5× ese valor. El cálculo de cada tope queda comentado en la migración.
   - Sin grants para `anon`/`authenticated`. Solo la lee el trigger.
@@ -90,12 +90,13 @@ create table public.profiles (
 -- RLS on. Policy profiles_select_own: SELECT to authenticated using (id = (select auth.uid())).
 -- Grants: authenticated = SELECT. anon = nada.
 
--- public.game_score_limits
-create table public.game_score_limits (
+-- private.game_score_limits (fuera de la Data API)
+create table private.game_score_limits (
   game_id   text primary key,
   max_score integer not null check (max_score > 0)
 );
--- RLS on, sin policies. Sin grants para anon/authenticated.
+-- RLS on + policy game_score_limits_no_client (FOR ALL TO anon, authenticated USING false).
+-- Sin grants para anon/authenticated.
 ```
 
 Funciones (todas con `set search_path = ''`, `revoke execute ... from public`):
@@ -164,7 +165,7 @@ No cambian: policies de `scores`, vistas `scores_best`/`game_stats`, grants de S
 
 ## Acceptance criteria
 
-- [ ] `safeNext` devuelve `"/"` para `"/\t/evil.com"`, `"/\n/evil.com"`, `"/\r/evil.com"`, `"//evil.com"`, `"/\\evil.com"`, `"https://evil.com"`, `""` y `null`.
+- [ ] `safeNext` devuelve `"/"` para `"/\t/evil.com"`, `"/\n/evil.com"`, `"/\r/evil.com"`, `"//evil.com"`, `"/\\evil.com"`, `"https://evil.com"`, `""`, `null` y los que colapsan a `//` al resolver segmentos `.`/`..`: `"/.//evil.com"`, `"/..//evil.com"`, `"/a/..//evil.com"`, `"/%2e//evil.com"`, `"/%2E%2E//evil.com"`.
 - [ ] `safeNext("/juegos?x=1#a") === "/juegos?x=1#a"` y `safeNext("/auth/nueva-clave") === "/auth/nueva-clave"`.
 - [ ] `GET /auth/callback?next=/%09/evil.com&...` nunca redirige a un host distinto del de la app.
 - [ ] `public.profiles` existe con RLS activo, índice único en `username` y CHECK de formato; tiene una fila por cada usuario de `auth.users`.
@@ -199,6 +200,8 @@ No cambian: policies de `scores`, vistas `scores_best`/`game_stats`, grants de S
 - **Bloquear nombres reservados a invitados** (vs. marcar invitados o prohibir que guarden): mantiene la experiencia de invitado de SPEC 13 sin permitir suplantación.
 - **Topes por juego en BD** (vs. tope global o validación server-side): rechaza valores absurdos y juegos inventados con poco coste. La validación real de partidas queda fuera (ver Riesgos).
 - **Topes ≈5× el máximo realista, derivados del código**: margen para buenos jugadores sin dejar pasar valores de 9 dígitos.
+- **`game_score_limits` en schema `private` + policy deny explícita** (decidido durante la implementación, paso 8): el advisor INFO 0008 (`rls_enabled_no_policy`) marcaba la tabla. Moverla a `private` la saca de la API REST, pero no quita el aviso (el linter revisa todos los schemas). La policy `USING (false)` deja escrita la intención y mantiene RLS como defensa extra. Descartado desactivar RLS y aceptar el INFO.
+- **Juegos finitos = máximo teórico exacto** (decidido durante la implementación, paso 7): `bloque-buster` (208 bloques × 10 = 2.080) y `serpentina` (297 frutas × 10 = 2.970) tienen un máximo alcanzable; ×5 permitiría puntajes imposibles. Los juegos sin fin usan ×5: `rocas` 221.000, `caida` 500.000, `ranaria` 65.000. Descartado ×5 para todos y teórico + 10%.
 - **`username_available` pública** (vs. ocultarla): los usernames ya son públicos en el Salón, así que no revela nada nuevo.
 - **`safeNext` con `new URL` + comparación de origen** (vs. añadir más prefijos prohibidos): se valida igual que el navegador resuelve la URL. Una lista de prefijos siempre deja casos sin cubrir.
 - **Secure password change con OTP** (vs. solo mapear el error): con el ajuste activo, Supabase pide reautenticación en sesiones de más de 24 h. Sin el flujo de código, el usuario quedaría bloqueado.

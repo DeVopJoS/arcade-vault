@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Arcade Vault: online game platform where users play and compete for points. UI/copy in Spanish. Development is spec-driven: `specs/NN-*.md` (via `/spec`, `/spec-impl` from `Klerith/fernando-skills`: `npx skills@latest add Klerith/fernando-skills`). `specs/.spec-config.yml`: `AutoCreateBranch: true` (`/spec-impl` creates branch `spec-NN-slug`).
 
-Specs done: 01 MVP screens, 02 home, 03 about+contact (Resend), 04 Supabase connection, 05 Asteroids, 06 Hall of Fame (Supabase), 07 Tetris, 08 Arkanoid, 09 Snake, 10 gamepad móvil, game-jam frogger → Ranaria (`specs/game-jam/frogger/01-frogger-core.md`).
+Specs done: 01 MVP screens, 02 home, 03 about+contact (Resend), 04 Supabase connection, 05 Asteroids, 06 Hall of Fame (Supabase), 07 Tetris, 08 Arkanoid, 09 Snake, 10 gamepad móvil, 13 Supabase Auth, 14 hardening, 15 auth hardening (profiles, score trigger), game-jam frogger → Ranaria (`specs/game-jam/frogger/01-frogger-core.md`).
 
 ## Commands
 
@@ -18,6 +18,7 @@ Specs done: 01 MVP screens, 02 home, 03 about+contact (Resend), 04 Supabase conn
 - AGENTS.md: this Next.js version has breaking changes vs. training data — read relevant guide in `node_modules/next/dist/docs/` before writing Next code. `next dev` rewrites AGENTS.md blocks (incl. agent-feedback pass); commit it with work.
 - `next.config.ts` enables `cacheComponents`, `partialPrefetching`, `experimental.agentFeedback`, and routes `*.css` through `@tailwindcss/turbopack` loader. `cacheComponents` changes caching/dynamic-data semantics — check docs before using fetch/cookies/etc.
 - Security (SPEC 14): `next.config.ts` sends security headers on `/(.*)` (nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, HSTS; no CSP) + `poweredByHeader: false`. DB grants are minimal: anon/authenticated = `SELECT, INSERT` on `scores`, `SELECT` only on views `scores_best`/`game_stats` — new write paths need an explicit GRANT + RLS policy. Password rules (≥8, lower/upper/digit/symbol) mirror Supabase Auth in `lib/auth.ts` (`passwordChecks`) + `components/password-rules.tsx`. Checklist: `references/security/security-checklist.md`.
+- Auth hardening (SPEC 15): username source of truth = `public.profiles` (unique, CHECK, created by trigger `on_auth_user_created` on `auth.users`; client = SELECT own row only); `user_metadata.username` is just a copy. RPCs `username_available`/`set_username` = `SECURITY INVOKER` wrappers in `public` → `SECURITY DEFINER` logic in schema `private` (not API-exposed). Trigger `scores_before_insert` overrides `player_name` for logged users, blocks registered names for guests (`reserved_name`), enforces `private.game_score_limits` (`unknown_game`/`score_out_of_range`) — **new game needs a row there**. `safeNext` validates origin via `new URL`.
 - Layout uses the global `LayoutProps<"/">` type (typed routes helper), not hand-written props.
 - Theme via CSS vars in `app/globals.css` (`--background`/`--foreground`, dark via `prefers-color-scheme`) mapped into Tailwind with `@theme inline`.
 - Env (`.env.template` → `.env.local`): `RESEND_API_KEY`, `CONTACT_TO_EMAIL`, `RESEND_FROM_EMAIL` (opt), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
@@ -36,7 +37,7 @@ Specs done: 01 MVP screens, 02 home, 03 about+contact (Resend), 04 Supabase conn
 - Registry: `lib/games/registry.ts` maps `gameId` → `{ component, hasLives }`. Ids without entry fall back to score simulation in `components/game-player.tsx`. Canvas contract: `GameCanvasProps` (`onScore/onLives/onLevel/onGameOver`) + `GameCanvasHandle` (`pause/resume/restart`).
 - Each game: `components/<name>-canvas.tsx` (React wrapper) + `lib/games/<name>/` (`entities.ts`, `index.ts`, `utils.ts`, plus `board/pieces/levels/sprites` as needed). Games: `asteroids` (rocas), `tetris` (caida), `arkanoid` (bloque-buster), `snake` (serpentina), `ranaria` (ranaria; skins in `skins.ts`, canvas 640×560 aspect 8:7).
 - Scores: `lib/scores.ts` (`submitScore`, `fetchLeaderboard`, `fetchGameStats`) via browser Supabase client. Tables/views: `scores` (insert), `scores_best` (leaderboard), `game_stats` (plays/players/best). Name uppercased, max 10 chars.
-- `components/session-provider.tsx`: client-only fake session in localStorage (`av_user`, `av_scores`) — not Supabase Auth.
+- `components/session-provider.tsx`: Supabase Auth session (`getUser` + `onAuthStateChange`); `user.name` read from `profiles`; `refreshProfile()` after `set_username`. `av_scores` local backup only.
 - Supabase clients: `lib/supabase/client.ts` (browser), `lib/supabase/server.ts` (SSR, cookies).
 
 ## Tooling

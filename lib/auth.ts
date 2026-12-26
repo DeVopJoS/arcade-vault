@@ -90,6 +90,11 @@ const MESSAGES: Record<string, string> = {
   invalid_username: "Usa solo letras A–Z, números y guion bajo (3–10).",
   username_already_set: "Tu cuenta ya tiene un nombre de jugador.",
   not_authenticated: "Tu sesión expiró. Inicia sesión de nuevo.",
+  // Secure password change (SPEC 15)
+  reauthentication_needed:
+    "Por seguridad, confirma el cambio con el código que enviamos a tu correo.",
+  reauthentication_not_valid:
+    "El código no es válido o expiró. Revisa tu correo o pide uno nuevo.",
   // Códigos propios del callback (/auth?error=<código>)
   missing_code: "El enlace es inválido o expiró. Solicita uno nuevo.",
   access_denied: "Cancelaste el inicio de sesión.",
@@ -130,6 +135,8 @@ const SAFE_NEXT_BASE = "http://arcade-vault.local";
  *   ni "\" (los navegadores lo tratan como "/").
  * - Debe empezar por "/" y no por "//".
  * - Resuelta con `new URL`, debe quedarse en el mismo origen.
+ * - La ruta resuelta tampoco puede empezar por "//": `new URL` colapsa
+ *   segmentos "." / ".." ("/.//x", "/%2e//x" → "//x", host externo).
  */
 export function safeNext(next: string | null): string {
   if (!next) return "/";
@@ -139,7 +146,9 @@ export function safeNext(next: string | null): string {
   try {
     const url = new URL(next, SAFE_NEXT_BASE);
     if (url.origin !== SAFE_NEXT_BASE) return "/";
-    return url.pathname + url.search + url.hash;
+    const path = url.pathname + url.search + url.hash;
+    if (path.startsWith("//")) return "/";
+    return path;
   } catch {
     return "/";
   }

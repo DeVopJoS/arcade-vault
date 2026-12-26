@@ -2,6 +2,85 @@
 
 > Generado por el agente `security-guardian`. Sección más reciente arriba; se conservan las 5 últimas.
 
+## Auditoría de seguridad — 2026-12-25 — all · audit — ❌
+
+Post SPEC 15 (rama `spec-15-hardening-autenticacion`). Leyenda: ✅ ok · ⚠️ menor/aceptado · ❌ problema
+
+### Base de datos
+
+| Check                         | Estado | Nota                                                                                                                                                                                                                                               |
+| ----------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1 RLS tablas                 | ✅     | RLS on en `public.scores`, `public.profiles`, `private.game_score_limits`.                                                                                                                                                                         |
+| D2 Policies                   | ✅     | `scores_*` = línea base. `profiles_select_own` (SELECT authenticated, `id = (select auth.uid())`). `game_score_limits_no_client` (ALL anon/auth, `false`). Nada compara con `user_metadata`.                                                       |
+| D3 Grants                     | ⚠️     | `profiles`: authenticated SELECT, anon nada. `game_score_limits`: sin grants. `scores`/vistas = línea base. `pg_default_acl` en `public` sigue dando ALL/EXECUTE (persistente). Schema `private` sin default ACL, `usage` anon/auth, sin `create`. |
+| D4 Funciones SECURITY DEFINER | ✅     | Todas con `search_path=''`. `handle_new_user`/`scores_before_insert`/`rls_auto_enable`: sin EXECUTE anon/auth. `private.username_available` anon+auth, `private.set_username` solo auth. Wrappers `public.*` INVOKER con mismos grants.            |
+| D5 Vistas security_invoker    | ✅     | `scores_best`, `game_stats` con `security_invoker=true`.                                                                                                                                                                                           |
+| D6 Advisors                   | ⚠️     | Security: solo `auth_leaked_password_protection` (aceptado). 0008/0028/0029 limpios. Performance: 2× `unused_index` INFO (persistente, sin impacto).                                                                                               |
+| D7 ensure_rls                 | ✅     | Habilitado (`O`). Triggers `on_auth_user_created` y `scores_before_insert` habilitados.                                                                                                                                                            |
+| D8 Extensiones                | ✅     | Sin cambios; ninguna en `public`.                                                                                                                                                                                                                  |
+| D9 Migraciones                | ✅     | 7 nuevas (`20261226002427 create_profiles` … `20261226004658 game_score_limits_deny_policy`), todas reflejadas en SPEC 15; ninguna reabre grants.                                                                                                  |
+| D10 Actividad Auth            | ✅     | 24 h: 18 eventos, 1 `otp_expired`, sin rate limits. 3 usuarios = 3 perfiles, 0 username null, 0 sin confirmar. 0 puntajes sobre tope.                                                                                                              |
+| D11 Storage                   | ✅     | Sin buckets.                                                                                                                                                                                                                                       |
+
+### Aplicación
+
+| Check                        | Estado | Nota                                                                                                                                                                                                         |
+| ---------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A1 Secretos                  | ✅     | Sin matches. `.env*` ignorados, solo `.env.template` trackeado, sin historial.                                                                                                                               |
+| A2 Headers                   | ✅     | `curl -sI localhost:3000/` (dev): 5 headers, sin `X-Powered-By`.                                                                                                                                             |
+| A3 Open redirect             | ✅     | Corregido 2026-12-25 (SPEC 15, paso 11): `safeNext` rechaza también rutas resueltas que empiecen por `//` (`/.//evil.com`, `/%2e//evil.com` → `/`); callback verificado con curl.                            |
+| A4 Sesión servidor / proxy   | ✅     | Sin `getSession()` en server. Callback consulta `profiles` con cliente SSR (RLS propia fila).                                                                                                                |
+| A5 Rutas de escritura        | ⚠️     | `scores.insert` (grant+policy+trigger), `rpc set_username`/`username_available` (grants ok). `userId` desde sesión. Errores no mapeados de `submitScore` siguen mostrando `error.message` crudo.             |
+| A6 Server actions / handlers | ✅     | Sin cambios en `/acerca`. Callback: `error` saneado `[a-z0-9_]`.                                                                                                                                             |
+| A7 XSS / inyección           | ✅     | Sin sinks nuevos.                                                                                                                                                                                            |
+| A8 Contraseñas / Auth        | ✅     | Registro: `user_already_exists`/`email_exists` → "REVISA TU CORREO". `new-password-form`: `reauthenticate()` + `nonce`. Mensajes nuevos mapeados. Dashboard (Secure password change) no verificable por MCP. |
+| A9 Almacenamiento cliente    | ✅     | Sin cambios (skin, `av_scores`; `av_user` legacy se borra).                                                                                                                                                  |
+| A10 Dependencias             | ✅     | `npm audit --omit=dev`: 0.                                                                                                                                                                                   |
+| A11 Superficie expuesta      | ⚠️     | `/supabase-test` sigue pública (persistente, baja).                                                                                                                                                          |
+| A12 Cookies / CORS           | ✅     | Sin cambios.                                                                                                                                                                                                 |
+
+### Hallazgos de la revisión de autenticación (SPEC 15)
+
+| Hallazgo                          | Estado                | Evidencia                                                                                                                                          |
+| --------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open redirect `safeNext` (alto)   | ✅ cerrado            | Vector `\t\n\r`/`\`/`//` y bypass por dot-segments cerrados (fix aplicado tras esta auditoría).                                                    |
+| Suplantación `player_name` (med.) | ✅ cerrado (residual) | Trigger fija `player_name` = `profiles.username` para logueados y lanza `reserved_name` a invitados. Residual: homoglifos Unicode (hallazgo 2).    |
+| Username no único (medio)         | ✅ cerrado            | `profiles` unique + CHECK; `handle_new_user` en `auth.users`; `set_username` una sola vez (`for update` + `on conflict … where username is null`). |
+| Puntajes arbitrarios (medio)      | ✅ cerrado (acotado)  | `private.game_score_limits` (5 filas) + `unknown_game`/`score_out_of_range`. Anti-trampa real fuera de alcance (aceptado).                         |
+| Password change sin reauth (bajo) | ✅ cerrado (código)   | Flujo `reauthentication_needed` → `reauthenticate()` → `updateUser({ password, nonce })`. Toggle de dashboard: verificar manualmente.              |
+| Enumeración de correos (bajo)     | ✅ cerrado            | `auth-form.tsx`: mismo estado que registro exitoso. `username_available` revela usernames, que ya son públicos en el Salón.                        |
+
+### Hallazgos (por severidad)
+
+1. [alta] A3 — `lib/auth.ts:147` (`safeNext`), usado en `app/auth/callback/route.ts:48,75` — tras `new URL(next, base)` se devuelve `url.pathname`, que ya resolvió dot-segments: `"/.//evil.com"` pasa los checks previos (no empieza por `//`) y sale como `"//evil.com"`; `NextResponse.redirect(new URL("//evil.com", origin))` = `https://evil.com/`. Mismo con `/..//`, `/a/..//`, `/%2e//`, `/%2E%2E//`. · impacto: open redirect tras `code`/`token_hash` válido (login CSRF + phishing), igual que el hallazgo original. · fix:
+   ```ts
+   const path = url.pathname + url.search + url.hash;
+   if (path.startsWith("//")) return "/";
+   return path;
+   ```
+   (o rechazar `next` si `path !== next`). Añadir `"/.//evil.com"` y `"/%2e//evil.com"` a los criterios de aceptación. · nuevo
+2. [media] D2 — `public.scores_before_insert()` / `scores_name_chk` — invitados aceptan cualquier carácter Unicode en `player_name` (solo longitud 1–10); `reserved_name` compara `upper(trim())` exacto, así que `JOSUΕ` (Epsilon griega) o `JOSUE` + zero-width pasan y se ven idénticos en el Salón. · impacto: suplantación visual de una cuenta registrada. · fix (migración `scores_guest_name_charset`, 0 filas actuales lo violan):
+   ```sql
+   alter table public.scores add constraint scores_guest_name_chk
+     check (user_id is not null or player_name ~ '^[A-Z0-9_ ]{1,10}$');
+   ```
+   - mapear `scores_guest_name_chk` en `lib/scores.ts` y restringir el input de invitado a `[A-Z0-9_ ]`. · nuevo
+3. [media] D3 — `pg_default_acl` `public` (postgres/supabase_admin) ALL/EXECUTE a anon/authenticated. SPEC 15 hizo los revokes explícitos correctamente. · persistente
+4. [baja] A5 — `lib/scores.ts:23,52` — códigos no mapeados (p. ej. RLS, check constraints) siguen mostrando `error.message` crudo. · fix: `?? "No se pudo guardar el puntaje."` + `console.error`. · persistente
+5. [baja] A11 — `/supabase-test` pública. · persistente
+
+Riesgos aceptados confirmados acotados: leaked password protection, sin CSP, XFO DENY, HSTS sin preload, rate limit in-memory `/acerca`, sin anti-trampa real (ahora acotado por topes). `username` en `user_metadata` ya no decide nada (solo copia).
+
+### Fixes aplicados (modo fix)
+
+— (modo audit)
+
+### Acciones manuales para el usuario
+
+- ~~Hallazgo 1 (antes de merge): aplicar el diff de `safeNext`.~~ Aplicado 2026-12-25.
+- Hallazgo 2: migración `scores_guest_name_charset` vía `/spec` → `/spec-impl` (o ampliar SPEC 15).
+- Dashboard: confirmar _Secure password change_ y _Confirm email_ activos (no verificable por MCP).
+
 ## Auditoría de seguridad — 2026-12-22 — all · audit — ⚠️
 
 Leyenda: ✅ ok · ⚠️ menor/aceptado · ❌ problema
