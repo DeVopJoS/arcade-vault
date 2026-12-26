@@ -114,10 +114,26 @@ export function authErrorMessage(err: {
   return FALLBACK;
 }
 
-/** Solo rutas internas ("/..." sin "//" ni "/\"); cualquier otra cosa → "/". */
+// Origen ficticio: solo sirve para comprobar que `next` no cambia de host.
+const SAFE_NEXT_BASE = "http://arcade-vault.local";
+
+/**
+ * Solo rutas internas; cualquier otra cosa → "/" (SPEC 15).
+ * - Sin caracteres de control (el parser URL borra \t \n \r: "/\t/x" → "//x")
+ *   ni "\" (los navegadores lo tratan como "/").
+ * - Debe empezar por "/" y no por "//".
+ * - Resuelta con `new URL`, debe quedarse en el mismo origen.
+ */
 export function safeNext(next: string | null): string {
   if (!next) return "/";
-  if (!next.startsWith("/")) return "/";
-  if (next.startsWith("//") || next.startsWith("/\\")) return "/";
-  return next;
+   
+  if (/[\u0000-\u001f\u007f\\]/.test(next)) return "/";
+  if (!next.startsWith("/") || next.startsWith("//")) return "/";
+  try {
+    const url = new URL(next, SAFE_NEXT_BASE);
+    if (url.origin !== SAFE_NEXT_BASE) return "/";
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return "/";
+  }
 }
