@@ -9,6 +9,16 @@
 - [x] Max signup rate — 10 sign-ups/sign-ins por 5 min por IP (dashboard).
 - [x] Headers de seguridad en Next.js (`next.config.ts`: nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, HSTS; `poweredByHeader: false`).
 
+### SPEC 15 — Hardening de autenticación (2026-12-25)
+
+- [x] Open redirect: `safeNext` rechaza caracteres de control y `\`, valida el origen con `new URL` y rechaza rutas resueltas que empiecen por `//` (`/\t/evil.com`, `/.//evil.com`, `/%2e//evil.com` → `/`). Bypass por segmentos `.`/`..` detectado por security-guardian y corregido el 2026-12-25.
+- [x] Username único y validado en BD: `public.profiles` (unique + CHECK `^[A-Z0-9_]{3,10}$`), creado por trigger `on_auth_user_created`; cliente solo `SELECT` de su fila. `user_metadata.username` es solo copia.
+- [x] RPCs de username: lógica `SECURITY DEFINER` en schema `private` (no expuesto) + wrappers `SECURITY INVOKER` en `public` (advisors 0028/0029 limpios).
+- [x] Leaderboard sin suplantación: trigger `scores_before_insert` fija `player_name` = username para logueados y rechaza nombres registrados a invitados (`reserved_name`). Residual 2026-12-25: invitados aceptan Unicode → homoglifos (`JOSUΕ`) pasan `reserved_name`; propuesto CHECK `^[A-Z0-9_ ]{1,10}$` para invitados.
+- [x] Topes de puntaje por juego: `private.game_score_limits` (+ policy deny); `unknown_game` / `score_out_of_range`.
+- [x] Secure password change (dashboard) + flujo `reauthenticate()` + `nonce` en `/auth/nueva-clave`.
+- [x] Sin enumeración de correos en el registro (`user_already_exists`/`email_exists` → "REVISA TU CORREO"); _Confirm email_ activo.
+
 Ej:
 
 ```ts

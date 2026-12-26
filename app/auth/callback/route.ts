@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import type { EmailOtpType, User } from "@supabase/supabase-js";
+import type { EmailOtpType, SupabaseClient, User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/auth";
 
@@ -9,8 +9,18 @@ function errorCode(raw: string | null | undefined): string {
   return code || "unknown";
 }
 
-function hasUsername(user: User | null | undefined): boolean {
-  const u = user?.user_metadata?.username;
+/** Username desde public.profiles (SPEC 15), no desde user_metadata. */
+async function hasUsername(
+  supabase: SupabaseClient,
+  user: User | null | undefined,
+): Promise<boolean> {
+  if (!user) return false;
+  const { data } = await supabase
+    .from("profiles")
+    .select("username")
+    .eq("id", user.id)
+    .maybeSingle();
+  const u = (data as { username?: unknown } | null)?.username;
   return typeof u === "string" && u.length > 0;
 }
 
@@ -60,7 +70,7 @@ export async function GET(request: NextRequest) {
   if (next === "/auth/nueva-clave") return redirectTo(next);
 
   // OAuth (u otra cuenta) sin username → elegir nombre.
-  if (!hasUsername(user)) return redirectTo("/auth/nombre");
+  if (!(await hasUsername(supabase, user))) return redirectTo("/auth/nombre");
 
   return redirectTo(next);
 }

@@ -83,6 +83,18 @@ const MESSAGES: Record<string, string> = {
   session_not_found: "Tu sesión expiró. Inicia sesión de nuevo.",
   session_expired: "Tu sesión expiró. Inicia sesión de nuevo.",
   user_banned: "Esta cuenta está suspendida.",
+  // RPC set_username / username_available (SPEC 15)
+  username_taken: "Ese usuario ya está en uso.",
+  signup_db_error:
+    "Ese usuario ya está en uso o hubo un error. Inténtalo de nuevo.",
+  invalid_username: "Usa solo letras A–Z, números y guion bajo (3–10).",
+  username_already_set: "Tu cuenta ya tiene un nombre de jugador.",
+  not_authenticated: "Tu sesión expiró. Inicia sesión de nuevo.",
+  // Secure password change (SPEC 15)
+  reauthentication_needed:
+    "Por seguridad, confirma el cambio con el código que enviamos a tu correo.",
+  reauthentication_not_valid:
+    "El código no es válido o expiró. Revisa tu correo o pide uno nuevo.",
   // Códigos propios del callback (/auth?error=<código>)
   missing_code: "El enlace es inválido o expiró. Solicita uno nuevo.",
   access_denied: "Cancelaste el inicio de sesión.",
@@ -114,10 +126,30 @@ export function authErrorMessage(err: {
   return FALLBACK;
 }
 
-/** Solo rutas internas ("/..." sin "//" ni "/\"); cualquier otra cosa → "/". */
+// Origen ficticio: solo sirve para comprobar que `next` no cambia de host.
+const SAFE_NEXT_BASE = "http://arcade-vault.local";
+
+/**
+ * Solo rutas internas; cualquier otra cosa → "/" (SPEC 15).
+ * - Sin caracteres de control (el parser URL borra \t \n \r: "/\t/x" → "//x")
+ *   ni "\" (los navegadores lo tratan como "/").
+ * - Debe empezar por "/" y no por "//".
+ * - Resuelta con `new URL`, debe quedarse en el mismo origen.
+ * - La ruta resuelta tampoco puede empezar por "//": `new URL` colapsa
+ *   segmentos "." / ".." ("/.//x", "/%2e//x" → "//x", host externo).
+ */
 export function safeNext(next: string | null): string {
   if (!next) return "/";
-  if (!next.startsWith("/")) return "/";
-  if (next.startsWith("//") || next.startsWith("/\\")) return "/";
-  return next;
+
+  if (/[\u0000-\u001f\u007f\\]/.test(next)) return "/";
+  if (!next.startsWith("/") || next.startsWith("//")) return "/";
+  try {
+    const url = new URL(next, SAFE_NEXT_BASE);
+    if (url.origin !== SAFE_NEXT_BASE) return "/";
+    const path = url.pathname + url.search + url.hash;
+    if (path.startsWith("//")) return "/";
+    return path;
+  } catch {
+    return "/";
+  }
 }

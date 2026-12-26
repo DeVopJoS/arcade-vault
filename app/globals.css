@@ -1691,6 +1691,36 @@ a {
   border-bottom-color: rgba(0, 245, 255, 0.5);
 }
 
+/* SPEC 15: código de reautenticación — display de "insert code" */
+.field input.auth-code-input {
+  font-family: var(--pixel);
+  font-size: 18px;
+  letter-spacing: 0.5em;
+  text-align: center;
+  padding-left: 0.5em; /* compensa el tracking del último dígito */
+}
+.field input.auth-code-input::placeholder {
+  color: var(--ink-faint);
+  opacity: 0.45;
+}
+.auth-code-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.auth-code-actions .auth-link {
+  background: none;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  cursor: pointer;
+}
+.auth-code-actions .auth-link:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
 /* alertas: franja lateral + insignia cuadrada */
 .auth-alert {
   display: flex;

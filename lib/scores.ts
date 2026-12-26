@@ -11,6 +11,18 @@ export type SubmitResult = { ok: true } | { ok: false; message: string };
 
 const DEFAULT_LIMIT = 12;
 
+// Códigos del trigger public.scores_before_insert (SPEC 15), en error.message.
+const SCORE_ERRORS: Record<string, string> = {
+  reserved_name: "Ese nombre pertenece a una cuenta registrada. Elige otro.",
+  username_required: "Elige tu nombre de jugador antes de guardar.",
+  unknown_game: "Este juego no acepta puntajes todavía.",
+  score_out_of_range: "Puntaje fuera del rango permitido.",
+};
+
+function scoreErrorMessage(message: string): string {
+  return SCORE_ERRORS[message.trim()] ?? message;
+}
+
 function formatDate(iso: string): string {
   const d = new Date(iso);
   const day = String(d.getDate()).padStart(2, "0");
@@ -32,7 +44,7 @@ export async function submitScore(input: {
       score: Math.round(input.score),
       user_id: input.userId ?? null,
     });
-    if (error) return { ok: false, message: error.message };
+    if (error) return { ok: false, message: scoreErrorMessage(error.message) };
     return { ok: true };
   } catch (e) {
     return {
